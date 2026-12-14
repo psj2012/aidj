@@ -1,0 +1,25 @@
+# 私钥
+secrets.toml
+
+# 运行产物
+out/
+*.log
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 离线 TTS 模型（206MB，不入库）
+models/
+
+# 听众来信（个人数据）
+letters.jsonl
+
+# 前端 / Tauri
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/binaries/*.exe
+
+# 系统
+.DS_Store
+Thumbs.db

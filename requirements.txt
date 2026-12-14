@@ -1,0 +1,5 @@
+openai>=1.0
+numpy>=2.0
+sounddevice>=0.5
+mutagen>=1.47
+sherpa-onnx>=1.10

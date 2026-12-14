@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AIDJ 界面原型</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:0;color:var(--foreground);font-size:13px;line-height:1.55}
+  .app{width:960px;display:flex;flex-direction:column;gap:10px}
+  .topbar{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--border);border-radius:12px}
+  .dot{width:8px;height:8px;border-radius:50%;background:#e5484d;box-shadow:0 0 0 3px color-mix(in srgb,#e5484d 22%,transparent)}
+  .onair{font-weight:700;letter-spacing:.08em;font-size:11px}
+  .show{color:var(--muted-foreground)}
+  .spacer{flex:1}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;font-size:11px;color:var(--muted-foreground);cursor:pointer;user-select:none}
+  .chip.on{color:var(--foreground);border-color:color-mix(in srgb,var(--accent) 60%,var(--border));background:color-mix(in srgb,var(--accent) 12%,transparent)}
+  .body{display:flex;gap:10px;align-items:flex-start}
+  .nav{width:104px;display:flex;flex-direction:column;gap:4px;flex:0 0 auto}
+  .nav button{all:unset;cursor:pointer;padding:8px 10px;border-radius:9px;font-size:12px;color:var(--muted-foreground);display:flex;gap:8px;align-items:center}
+  .nav button.active{color:var(--foreground);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+  .nav button:hover{background:color-mix(in srgb,var(--foreground) 6%,transparent)}
+  .pane{flex:1;min-width:0}
+  .screen{display:none}
+  .screen.active{display:block}
+  .grid2{display:grid;grid-template-columns:300px 1fr;gap:10px;align-items:start}
+  .card{border:1px solid var(--border);border-radius:14px;padding:14px;background:var(--card)}
+  .cover{width:100%;aspect-ratio:1;border-radius:12px;background:
+      radial-gradient(circle at 30% 25%, color-mix(in srgb,var(--accent) 55%,transparent), transparent 60%),
+      linear-gradient(140deg, color-mix(in srgb,var(--accent) 22%,transparent), color-mix(in srgb,var(--foreground) 8%,transparent));
+      display:flex;align-items:flex-end;justify-content:flex-start;padding:10px;font-size:11px;color:var(--muted-foreground)}
+  .title{font-size:17px;font-weight:650;margin:10px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .artist{color:var(--muted-foreground);font-size:12px}
+  .prog{height:4px;border-radius:2px;background:color-mix(in srgb,var(--foreground) 12%,transparent);margin:12px 0 6px;overflow:hidden}
+  .prog > i{display:block;height:100%;width:42%;background:var(--accent)}
+  .times{display:flex;justify-content:space-between;font-size:10px;color:var(--muted-foreground)}
+  .transport{display:flex;gap:8px;margin-top:12px}
+  .btn{all:unset;cursor:pointer;padding:8px 12px;border-radius:10px;border:1px solid var(--border);font-size:12px;text-align:center}
+  .btn:hover{background:color-mix(in srgb,var(--foreground) 6%,transparent)}
+  .btn.primary{background:color-mix(in srgb,var(--accent) 20%,transparent);border-color:color-mix(in srgb,var(--accent) 55%,var(--border))}
+  .btn.play{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px}
+  .wave{display:flex;align-items:flex-end;gap:2px;height:26px;margin-top:10px}
+  .wave i{flex:1;background:color-mix(in srgb,var(--accent) 65%,transparent);border-radius:2px}
+  h4{margin:0 0 8px;font-size:12px;letter-spacing:.04em;color:var(--muted-foreground);font-weight:600}
+  .booth{height:268px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px}
+  .msg{display:flex;gap:8px;align-items:flex-start}
+  .av{width:22px;height:22px;border-radius:50%;flex:0 0 auto;font-size:10px;display:flex;align-items:center;justify-content:center;color:#fff}
+  .a1{background:linear-gradient(135deg,#4f7cff,#2f4fd8)}
+  .a2{background:linear-gradient(135deg,#ff7a9c,#d84f77)}
+  .bubble{padding:7px 10px;border-radius:10px;background:color-mix(in srgb,var(--foreground) 5%,transparent);max-width:86%}
+  .who{font-size:10px;color:var(--muted-foreground);margin-bottom:1px}
+  .queue{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+  .q{display:flex;align-items:center;gap:8px;font-size:12px;padding:6px 8px;border-radius:8px}
+  .q:hover{background:color-mix(in srgb,var(--foreground) 5%,transparent)}
+  .q .num{width:14px;color:var(--muted-foreground);font-size:10px}
+  .q .tag{margin-left:auto;font-size:10px;padding:1px 6px;border-radius:6px;border:1px solid var(--border);color:var(--muted-foreground)}
+  .q .tag.letter{border-color:color-mix(in srgb,#e5a13d 60%,var(--border));color:#e5a13d}
+  .row{display:flex;gap:10px;align-items:center}
+  .col{display:flex;flex-direction:column;gap:6px}
+  .slider{display:grid;grid-template-columns:96px 1fr 58px;gap:10px;align-items:center;font-size:12px;margin:9px 0}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .val{text-align:right;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+  .orb{width:46px;height:46px;border-radius:50%;flex:0 0 auto}
+  .host{display:flex;gap:12px;align-items:flex-start}
+  select,input[type=text]{background:transparent;color:var(--foreground);border:1px solid var(--border);border-radius:8px;padding:6px 8px;font-size:12px;font-family:inherit;width:100%}
+  textarea{background:transparent;color:var(--foreground);border:1px solid var(--border);border-radius:8px;padding:8px;font-size:12px;font-family:inherit;width:100%;resize:vertical;min-height:58px}
+  .vrow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:12px}
+  .vrow:hover{background:color-mix(in srgb,var(--foreground) 5%,transparent)}
+  .vrow .meta{margin-left:auto;color:var(--muted-foreground);font-size:10px;font-variant-numeric:tabular-nums}
+  .vrow .mini{all:unset;cursor:pointer;width:22px;height:22px;border-radius:50%;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:9px}
+  .lrow{border:1px solid var(--border);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px}
+  .lrow + .lrow{margin-top:8px}
+  .badge{font-size:10px;padding:1px 6px;border-radius:6px;border:1px solid var(--border);color:var(--muted-foreground)}
+  .badge.wait{border-color:color-mix(in srgb,var(--accent) 55%,var(--border));color:var(--accent)}
+  .badge.ok{border-color:color-mix(in srgb,#2f9e63 60%,var(--border));color:#2f9e63}
+  .muted{color:var(--muted-foreground)}
+  .hint{font-size:11px;color:var(--muted-foreground);margin-top:6px}
+  .kbd{font-size:10px;border:1px solid var(--border);border-radius:4px;padding:0 4px;color:var(--muted-foreground)}
+  .footer{display:flex;gap:8px;align-items:center;padding-top:2px}
+  .tog{width:34px;height:19px;border-radius:999px;background:color-mix(in srgb,var(--foreground) 16%,transparent);position:relative;cursor:pointer;flex:0 0 auto;transition:.15s}
+  .tog i{position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--foreground);transition:.15s}
+  .tog.on{background:color-mix(in srgb,var(--accent) 70%,transparent)}
+  .tog.on i{left:17px;background:#fff}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="topbar">
+    <span class="dot"></span>
+    <span class="onair">ON AIR</span>
+    <span class="show">《夜航船》· 阿哲 &amp; 小满 · 成都</span>
+    <span class="spacer"></span>
+    <span class="chip on" onclick="this.classList.toggle('on')">少说话</span>
+    <span class="chip" onclick="this.classList.toggle('on')">🔊 70%</span>
+    <span class="chip">01:12</span>
+  </div>
+
+  <div class="body">
+    <div class="nav">
+      <button class="active" onclick="go(this,'s-radio')">🎙 电台</button>
+      <button onclick="go(this,'s-voice')">🎤 主持人</button>
+      <button onclick="go(this,'s-mail')">✉️ 来信</button>
+      <button onclick="go(this,'s-lib')">🎵 曲库</button>
+      <button onclick="go(this,'s-set')">⚙️ 设置</button>
+    </div>
+
+    <div class="pane">
+
+      <!-- 电台 -->
+      <div class="screen active" id="s-radio">
+        <div class="grid2">
+          <div class="card">
+            <div class="cover">封面</div>
+            <div class="title">Fool Again</div>
+            <div class="artist">WestLife · Coast to Coast</div>
+            <div class="prog"><i></i></div>
+            <div class="times"><span>1:48</span><span>3:52</span></div>
+            <div class="wave">
+              <i style="height:30%"></i><i style="height:64%"></i><i style="height:42%"></i><i style="height:88%"></i><i style="height:51%"></i><i style="height:73%"></i><i style="height:33%"></i><i style="height:92%"></i><i style="height:47%"></i><i style="height:68%"></i><i style="height:38%"></i><i style="height:80%"></i><i style="height:56%"></i><i style="height:44%"></i><i style="height:71%"></i><i style="height:29%"></i>
+            </div>
+            <div class="transport">
+              <button class="btn play primary" onclick="togglePlay(this)">⏸</button>
+              <button class="btn" style="flex:1">下一首 ⏭</button>
+              <button class="btn" style="flex:1">跳过这段话</button>
+            </div>
+            <div class="hint">空格 播放/暂停 · N 下一首 · M 静音</div>
+          </div>
+
+          <div>
+            <div class="card">
+              <h4>演播室 · 正在说</h4>
+              <div class="booth">
+                <div class="msg"><div class="av a1">哲</div><div><div class="who">阿哲 · 刚播完</div><div class="bubble">刚才那首《Safe》里，副歌那句和声压得很低，像有人在背后替你说话。</div></div></div>
+                <div class="msg"><div class="av a2">满</div><div><div class="who">小满</div><div class="bubble">你这比喻一出来，我差点以为现在是凌晨三点。</div></div></div>
+                <div class="msg"><div class="av a1">哲</div><div><div class="who">阿哲</div><div class="bubble">重庆的小林来信说，耳机没电了，才发现楼下修鞋师傅每晚都在哼歌。</div></div></div>
+                <div class="msg"><div class="av a2">满</div><div><div class="who">小满</div><div class="bubble">跑调还哼得开心，这就叫自带背景音乐吧。</div></div></div>
+                <div class="msg"><div class="av a1">哲</div><div><div class="who">阿哲</div><div class="bubble">那就放他点的那首《Fool Again》，送给修鞋师傅。</div></div></div>
+              </div>
+            </div>
+            <div class="card" style="margin-top:10px">
+              <h4>接下来</h4>
+              <div class="queue">
+                <div class="q"><span class="num">1</span>Fool Again<span class="muted">— WestLife</span><span class="tag letter">来信点歌</span></div>
+                <div class="q"><span class="num">2</span>My Love<span class="muted">— WestLife</span><span class="tag">串场</span></div>
+                <div class="q"><span class="num">3</span>Seasons in the Sun<span class="muted">— WestLife</span></div>
+                <div class="q"><span class="num">4</span>Soledad<span class="muted">— WestLife</span><span class="tag">长聊</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:10px">
+          <h4>节奏</h4>
+          <div class="slider"><span>串场频率</span><input type="range" min="1" max="5" value="1" oninput="v(this,'每 1 首')"><span class="val">每 1 首</span></div>
+          <div class="slider"><span>长聊频率</span><input type="range" min="2" max="10" value="3" oninput="v(this,'每 3 首')"><span class="val">每 3 首</span></div>
+          <div class="slider"><span>交叉淡化</span><input type="range" min="0" max="8" step="0.5" value="3.5" oninput="v(this,'3.5 s')"><span class="val">3.5 s</span></div>
+          <div class="slider"><span>说话时压低</span><input type="range" min="6" max="24" value="15" oninput="v(this,'−15 dB')"><span class="val">−15 dB</span></div>
+        </div>
+      </div>
+
+      <!-- 主持人 -->
+      <div class="screen" id="s-voice">
+        <div class="card">
+          <div class="host">
+            <div class="orb" style="background:radial-gradient(circle at 32% 28%,#7f9cff,#2b3fa8)"></div>
+            <div style="flex:1">
+              <div class="row"><b>阿哲</b><span class="badge">主主持</span><span class="spacer"></span><span class="muted" style="font-size:11px">100 Hz · 偏慢</span></div>
+              <div class="row" style="margin-top:8px">
+                <select><option>悠悠君子 3.0（当前）</option><option>云舟 3.0</option><option>小天 3.0</option><option>阳光青年 3.0</option></select>
+                <button class="btn" style="flex:0 0 auto" onclick="audition(this)">试听</button>
+              </div>
+              <input type="text" style="margin-top:8px" value="凌晨一点多，成都的雨刚停。接下来这首，别急着听懂它。">
+              <textarea style="margin-top:8px">四十岁上下，男声偏低沉，语速慢。像老听众一样聊细节，不煽情，被搭档拆台也不急。</textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:10px">
+          <div class="host">
+            <div class="orb" style="background:radial-gradient(circle at 32% 28%,#ffa6bd,#c2416a)"></div>
+            <div style="flex:1">
+              <div class="row"><b>小满</b><span class="badge">搭档</span><span class="spacer"></span><span class="muted" style="font-size:11px">234 Hz · 偏快</span></div>
+              <div class="row" style="margin-top:8px">
+                <select><option>温柔小雅 3.0（当前）</option><option>知性女声 3.0</option><option>心灵鸡汤 3.0</option><option>团子 3.0</option></select>
+                <button class="btn" style="flex:0 0 auto" onclick="audition(this)">试听</button>
+              </div>
+              <input type="text" style="margin-top:8px" value="凌晨一点多，成都的雨刚停。接下来这首，别急着听懂它。">
+              <textarea style="margin-top:8px">二十七八岁，声音软但有主意。反应快，爱接话、打趣、替听众问问题，偶尔故意拆阿哲的台。</textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:10px">
+          <h4>音色库 · 点一下即试听</h4>
+          <div class="vrow"><button class="mini">▶</button>悠悠君子<span class="muted">· 男 · 豆包同款</span><span class="meta">100 Hz · 7.7s</span></div>
+          <div class="vrow"><button class="mini">▶</button>云舟<span class="muted">· 男</span><span class="meta">117 Hz · 7.1s</span></div>
+          <div class="vrow"><button class="mini">▶</button>小天<span class="muted">· 男</span><span class="meta">129 Hz · 5.9s</span></div>
+          <div class="vrow"><button class="mini">▶</button>温柔小雅<span class="muted">· 女</span><span class="meta">234 Hz · 9.1s</span></div>
+          <div class="vrow"><button class="mini">▶</button>知性女声<span class="muted">· 女</span><span class="meta">229 Hz · 6.6s</span></div>
+          <div class="vrow"><button class="mini">▶</button>安逸川妹<span class="muted">· 四川话</span><span class="meta">235 Hz · 7.3s</span></div>
+          <div class="hint">试听用自己的句子，和真正播出的效果完全一致（走同一条合成链路，第二次点有缓存，秒出）。</div>
+        </div>
+      </div>
+
+      <!-- 来信 -->
+      <div class="screen" id="s-mail">
+        <div class="card">
+          <div class="row">
+            <h4 style="margin:0">听众来信</h4>
+            <span class="muted" style="font-size:11px">待播 2 · 已播 7</span>
+            <span class="spacer"></span>
+            <button class="btn primary">自动生成 3 封</button>
+            <button class="btn">手写一封</button>
+          </div>
+        </div>
+
+        <div class="lrow">
+          <div class="row"><b>小林</b><span class="muted">重庆</span><span class="badge wait">待播</span><span class="spacer"></span>
+            <button class="btn">立即播</button><button class="btn">编辑</button></div>
+          <div>下班路上耳机没电了，只能听街上的声音，才发现楼下修鞋的师傅每天晚上都在哼歌，跑调跑得挺开心。</div>
+          <div class="row"><span class="badge ok">点歌《Fool Again》· 已匹配</span><span class="muted" style="font-size:11px">WestLife</span></div>
+        </div>
+
+        <div class="lrow">
+          <div class="row"><b>周敏</b><span class="muted">杭州</span><span class="badge wait">待播</span><span class="spacer"></span>
+            <button class="btn">立即播</button><button class="btn">编辑</button></div>
+          <div>昨晚加班到十一点半，出门发现下雨了。公交站旁边的炒粉干还开着，老板多给了我一把豆芽，塑料袋都在冒热气。</div>
+          <div class="row"><span class="badge">未点歌</span></div>
+        </div>
+
+        <div class="lrow">
+          <div class="row"><b>阿恒</b><span class="muted">广州</span><span class="badge">已播 · 01:04</span><span class="spacer"></span>
+            <button class="btn">再播一次</button></div>
+          <div>昨晚十一点从石牌桥出站，雨刚停，路边炒粉的锅气扑了一脸。忽然觉得加班也没那么难熬。</div>
+          <div class="row"><span class="badge ok">点歌《When I'm With You》· 已播出</span></div>
+        </div>
+        <div class="hint">点歌匹配不到时只会念信、不放歌，并在这一行标红提示，不会出现假歌名。</div>
+      </div>
+
+      <!-- 曲库 -->
+      <div class="screen" id="s-lib">
+        <div class="card">
+          <div class="row"><h4 style="margin:0">曲库</h4><span class="muted" style="font-size:11px">251 首 · 18.3 小时</span><span class="spacer"></span><button class="btn">＋ 添加目录</button><button class="btn">重新扫描</button></div>
+          <div class="row" style="margin-top:10px;gap:8px">
+            <span class="chip on">全部</span><span class="chip" onclick="this.classList.toggle('on')">WestLife 12</span><span class="chip" onclick="this.classList.toggle('on')">MJ 26</span><span class="chip" onclick="this.classList.toggle('on')">Avril 18</span><span class="chip" onclick="this.classList.toggle('on')">纯音乐 9</span>
+          </div>
+        </div>
+        <div class="card" style="margin-top:10px">
+          <div class="vrow"><button class="mini">▶</button>Fool Again<span class="muted">— WestLife</span><span class="meta">3:52</span></div>
+          <div class="vrow"><button class="mini">▶</button>My Love<span class="muted">— WestLife</span><span class="meta">3:51</span></div>
+          <div class="vrow"><button class="mini">▶</button>Beautiful World<span class="muted">— WestLife</span><span class="meta">4:02</span></div>
+          <div class="vrow"><button class="mini">▶</button>Soledad<span class="muted">— WestLife</span><span class="meta">3:58</span></div>
+          <div class="hint">右键：排除这首 / 缩短标签 / 在资源管理器中打开</div>
+        </div>
+      </div>
+
+      <!-- 设置 -->
+      <div class="screen" id="s-set">
+        <div class="card">
+          <h4>大模型（写词）</h4>
+          <div class="col">
+            <input type="text" value="https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1">
+            <input type="text" value="doubao-seed-2.1-pro">
+            <div class="row"><input type="text" value="sk-••••••••••••••••"><button class="btn">测一下</button></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:10px">
+          <h4>语音（说话）</h4>
+          <div class="col">
+            <select><option>豆包语音合成 3.0（volc3）</option><option>Edge（免费）</option><option>Kokoro（本地离线）</option></select>
+            <div class="row"><input type="text" value="efd••••••-••••-••••-••••-••••••••••" ><button class="btn">测一句</button></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:10px">
+          <h4>通用</h4>
+          <div class="slider"><span>每封来信间隔</span><input type="range" min="1" max="10" value="4" oninput="v(this,'每 4 首')"><span class="val">每 4 首</span></div>
+          <div class="row" style="margin-top:6px"><span class="tog on" onclick="this.classList.toggle('on')"><i></i></span><span>情感标签（[sighs] 这类）</span></div>
+          <div class="row" style="margin-top:6px"><span class="tog on" onclick="this.classList.toggle('on')"><i></i></span><span>开场台呼</span></div>
+          <div class="row" style="margin-top:6px"><span class="tog" onclick="this.classList.toggle('on')"><i></i></span><span>开机自启 / 托盘常驻</span></div>
+          <div class="row" style="margin-top:6px"><span class="tog on" onclick="this.classList.toggle('on')"><i></i></span><span>崩溃时保留日志</span></div>
+        </div>
+      </div>
+
+      <div class="footer">
+        <span class="hint">原型 · 四个页面可点，滑块和开关都能动。真实实现按 <b>docs/PRODUCT_PLAN.md</b> 的 M1–M3 走。</span>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+function go(btn, id){
+  document.querySelectorAll('.nav button').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+function v(input, text){
+  const out = input.parentElement.querySelector('.val');
+  if(out) out.textContent = text.replace(/[\d.]+/, input.value);
+}
+function togglePlay(btn){ btn.textContent = btn.textContent === '⏸' ? '▶' : '⏸'; }
+function audition(btn){
+  const old = btn.textContent;
+  btn.textContent = '合成中…';
+  setTimeout(()=>{ btn.textContent = '▶ 试听中'; }, 900);
+  setTimeout(()=>{ btn.textContent = old; }, 3200);
+}
+</script>
+</body>
+</html>

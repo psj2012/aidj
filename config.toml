@@ -1,0 +1,104 @@
+# ============ 大模型（用 Hermes 当前这套火山网关即可）============
+[llm]
+base_url = "https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1"
+api_key = ""            # 挪到 secrets.toml，见 secrets.example.toml
+model = "doubao-seed-2.1-pro"                    # 中文口语最自然，1.5s 出稿
+fallback_model = "volcengine/deepseek-v4.1-flash" # 主模型失败时兜底，0.7s
+thinking = false                                  # 关掉思维链，口播不需要
+max_tokens = 500
+temperature = 1.05
+timeout = 40.0
+
+# ============ 语音合成 ============
+[tts]
+engine = "volc3"                                   # 默认豆包 3.0（Seed TTS），失败可改 auto / edge / kokoro / sapi
+model_dir = "models/kokoro"                        # 177MB 离线模型（相对 config.toml 所在目录）
+sid = 58                                           # 音色：3~57 女声，58~102 男声（用 voice-samples 试听后再定）
+speed = 1.05
+threads = 4
+
+# ---- 云 TTS 凭据（只用 bench-tts 或把 engine 换成对应名字时才需要）----
+# 【推荐】豆包语音合成 3.0（Seed TTS 3.0）：控制台 → 语音技术 → API Key 管理拿 key
+[tts.volc3]
+api_key = ""            # 挪到 secrets.toml
+voice_id = "multi_male_youyoujunzi_v3_uranus_bigtts"   # 悠悠君子 3.0：100Hz、语速慢，适合深夜男声；备选云舟 multi_male_m191_v3_uranus_bigtts
+model_id = "doubao-seed-tts-3.0"
+
+# 豆包语音合成 2.0（老接口，appid+token+cluster）
+# [tts.volc]
+# appid = ""
+# access_token = ""                  # 语音技术控制台的 token，不是方舟 ARK key
+# cluster = "volcano_tts"
+# voice = "zh_male_yuanboxiaoshu_moon_bigtts"
+
+# [tts.minimax]
+# api_key = ""
+# model = "speech-2.8-hd"
+# voice = "male-qn-qingse"
+
+# [tts.dashscope]
+# api_key = ""
+# model = "qwen-tts"
+# voice = "Cherry"
+
+# [tts.azure]
+# api_key = ""
+# region = "eastasia"
+# voice = "zh-CN-YunxiNeural"
+
+# [tts.openai]
+# base_url = "https://api.openai.com/v1"
+# api_key = ""
+# model = "gpt-4o-mini-tts"
+# voice = "alloy"
+
+# [tts.edge]
+# voice = "zh-CN-YunxiNeural"
+# proxy = "http://127.0.0.1:7890"    # 有代理时填，没代理基本连不上
+
+# ============ 主持人 ============
+[persona]
+name = "阿哲"
+show = "夜航船"
+city = "成都"
+style = "四十岁上下的男声，语速不快，声音偏低；喜欢聊歌里的细节和具体的场景，不煽情也不喊口号，偶尔自嘲一句。"
+banned = []
+
+# 两个及以上主持人 → 自动进入对谈模式（一问一答，不是各说各的）
+[[persona.hosts]]
+name = "阿哲"
+voice_id = "multi_male_youyoujunzi_v3_uranus_bigtts"
+style = "四十岁上下，男声偏低沉，语速慢。像老听众一样聊细节，不煽情，偶尔自嘲，被搭档拆台也不急。"
+
+[[persona.hosts]]
+name = "小满"
+voice_id = "multi_female_wenrouxiaoya_v3_uranus_bigtts"
+style = "二十七八的女声，声音软但有主意。反应快，爱接话、打趣、替听众问问题，偶尔故意拆阿哲的台。"
+
+# ============ 电台行为 ============
+[radio]
+music_dir = "F:/老移动硬盘/音乐"      # 主曲库（移动硬盘没插时会跳过并提示）
+music_dirs = ["D:/90大寿"]            # 额外的库，可写多个
+mode = "shuffle"        # shuffle | order | smart（smart=同歌手/同年代优先，最像真电台）
+speak_every = 1         # 每几首之间串一次场
+long_every = 3          # 每几首来一段长口播（0 = 关闭）
+crossfade = 3.5         # 交叉淡化秒数
+duck_db = -15.0         # 口播时音乐压低多少 dB
+track_loudness_db = -15.0  # 每首统一到的 RMS 响度（接住不同来源音量差异）
+music_gain = 1.0
+voice_gain = 1.0
+talk_offset = 0.8       # 口播在下一首开始后多少秒起
+start_ident = true      # 开场台呼
+emotion_tags = true     # 允许 [sighs]/[laughs] 这类情感标签（只有 volc3 引擎生效）
+sample_rate = 44100
+no_repeat_window = 30
+clip = 0.0              # >0 时每首只播前 N 秒（调试用）
+announce = true
+
+# ============ 听众来信 / 点歌 ============
+[letters]
+enabled = true
+path = "letters.jsonl"   # 一行一封；记事本往里加一行就是新来信
+every = 4                # 每几首念一封
+auto_generate = true     # 信箱空了自动写新的（点歌只会从曲库里挑，保证放得出来）
+batch = 3                # 每次写几封
