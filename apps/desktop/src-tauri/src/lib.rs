@@ -18,66 +18,118 @@ struct EngineChild(Mutex<Option<Child>>);
 /// 可以调 `engine_info` 命令主动来拿，避免竞态。
 struct ReadyInfo(Mutex<Option<serde_json::Value>>);
 
-fn engine_command() -> (String, Vec<String>, Option<String>) {
+/// 从 src-tauri 往上找含 aidj/engine.py 的仓库根（开发态用）。
+fn repo_root() -> Option<String> {
+    let mut repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
+    loop {
+        if repo.join("aidj").join("engine.py").exists() {
+            return Some(repo.to_string_lossy().to_string());
+        }
+        if !repo.pop() {
+            return None;
+        }
+    }
+}
+
+/// 按优先级排列的启动候选：(程序, 完整参数, 工作目录)。
+/// 这样即使 `python` 被解析到 Microsoft Store 的占位 stub（秒退），也能落到真正的解释器上。
+fn engine_candidates() -> Vec<(String, Vec<String>, Option<String>)> {
+    let mut out: Vec<(String, Vec<String>, Option<String>)> = Vec::new();
+
     // 1) 显式覆盖：AIDJ_ENGINE_CMD="python -u -m aidj serve"
     if let Ok(cmd) = std::env::var("AIDJ_ENGINE_CMD") {
         let mut parts = cmd.split_whitespace().map(|s| s.to_string());
-        let prog = parts.next().unwrap_or_else(|| "python".into());
-        return (prog, parts.collect(), std::env::var("AIDJ_ENGINE_CWD").ok());
+        if let Some(prog) = parts.next() {
+            out.push((
+                prog,
+                parts.collect(),
+                std::env::var("AIDJ_ENGINE_CWD").ok().or_else(repo_root),
+            ));
+        }
     }
+
     // 2) 打包形态：可执行文件同目录下的 aidj-engine.exe
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             let sidecar = dir.join("aidj-engine.exe");
             if sidecar.exists() {
-                return (sidecar.to_string_lossy().to_string(), vec![], None);
+                out.push((sidecar.to_string_lossy().to_string(), vec![], Some(
+                    dir.to_string_lossy().to_string(),
+                )));
             }
         }
     }
-    // 3) 开发形态：从 src-tauri 往上找到含 aidj/engine.py 的仓库根，再 `python -u -m aidj serve`
-    let mut repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
-    loop {
-        if repo.join("aidj").join("engine.py").exists() {
-            break;
-        }
-        if !repo.pop() {
-            break;
+
+    // 3) 开发形态：python 解释器候选
+    let repo = repo_root();
+    let serve_args = || vec!["-u".to_string(), "-m".into(), "aidj".into(), "serve".into()];
+    if let Ok(p) = std::env::var("AIDJ_PYTHON") {
+        out.push((p, serve_args(), repo.clone()));
+    }
+    out.push(("python".into(), serve_args(), repo.clone()));
+    // 显式扫 %LOCALAPPDATA%\Programs\Python\Python3*\python.exe（避开 PATH 里的 WindowsApps 占位 stub）
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        if let Ok(rd) = std::fs::read_dir(std::path::Path::new(&local).join("Programs").join("Python")) {
+            let mut hits: Vec<String> = rd
+                .flatten()
+                .map(|e| e.path().join("python.exe"))
+                .filter(|p| p.exists())
+                .map(|p| p.to_string_lossy().to_string())
+                .collect();
+            hits.sort(); // 版本号越大排后面，倒序让新版本优先
+            hits.reverse();
+            for h in hits {
+                out.push((h, serve_args(), repo.clone()));
+            }
         }
     }
-    (
-        "python".to_string(),
-        vec!["-u".into(), "-m".into(), "aidj".into(), "serve".into()],
-        Some(repo.to_string_lossy().to_string()),
-    )
+    out.push(("py".into(), vec!["-3".into(), "-u".into(), "-m".into(), "aidj".into(), "serve".into()], repo));
+    out
 }
 
 fn spawn_engine(app: &tauri::AppHandle) {
-    let (prog, args, cwd) = engine_command();
-    eprintln!("[aidj] spawn: prog={prog} args={args:?} cwd={cwd:?}");
-    let mut cmd = Command::new(&prog);
-    cmd.args(&args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .stdin(Stdio::null());
-    if let Some(c) = cwd {
-        cmd.current_dir(c);
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let mut child = match cmd.spawn() {
-        Ok(c) => {
-            eprintln!("[aidj] engine spawned pid={}", c.id());
-            c
+    let candidates = engine_candidates();
+    let mut last_err = String::from("no candidates");
+
+    for (prog, args, cwd) in candidates {
+        eprintln!("[aidj] try: prog={prog} args={args:?} cwd={cwd:?}");
+        let mut cmd = Command::new(&prog);
+        cmd.args(&args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::null());
+        if let Some(c) = cwd {
+            cmd.current_dir(c);
         }
-        Err(e) => {
-            eprintln!("[aidj] spawn FAILED: {e}");
-            let _ = app.emit("engine-error", format!("启动引擎失败: {e}"));
-            return;
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
-    };
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("[aidj] spawn {prog} failed: {e}");
+                last_err = format!("{prog}: {e}");
+                continue;
+            }
+        };
+        // 等一小会儿看它会不会秒退（WindowsApps 的 python stub / 缺模块 / 解释器坏了）
+        std::thread::sleep(std::time::Duration::from_millis(450));
+        if let Ok(Some(status)) = child.try_wait() {
+            eprintln!("[aidj] {prog} 秒退 status={status:?}，试下一个候选");
+            last_err = format!("{prog} 启动后立即退出 ({status})");
+            continue;
+        }
+        eprintln!("[aidj] engine spawned pid={} via {prog}", child.id());
+        attach_and_store(app, child);
+        return;
+    }
+    eprintln!("[aidj] all candidates failed: {last_err}");
+    let _ = app.emit("engine-error", format!("启动引擎失败：{last_err}"));
+}
+
+fn attach_and_store(app: &tauri::AppHandle, mut child: Child) {
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
 

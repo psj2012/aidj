@@ -15,7 +15,7 @@ import SettingsPage from './pages/SettingsPage';
 /**
  * 连接参数来源：
  * 1) 浏览器 / 调试：URL ?ws=ws://127.0.0.1:8765&token=xxx
- * 2) Tauri 壳：监听 "engine-ready" 事件，拿 Rust 侧从引擎 READY 行解析出的 port + token
+ * 2) Tauri 壳：监听 "engine-ready" 事件 + 轮询 engine_info 命令（防竞态/漏事件/页面重载）
  */
 function useConnectParams() {
   const initial = useMemo(() => readConnectParams(), []);
@@ -28,15 +28,23 @@ function useConnectParams() {
 
     let unlisten: (() => void) | undefined;
     let dead = false;
+    let timer: number | undefined;
+    let got = false;
     const apply = (p: { port?: number; token?: string } | null | undefined) => {
-      if (p && p.port) setParams({ ws: `ws://127.0.0.1:${p.port}`, token: p.token || '' });
+      if (dead || got || !p || !p.port) return;
+      got = true;
+      if (timer !== undefined) window.clearInterval(timer);
+      setParams({ ws: `ws://127.0.0.1:${p.port}`, token: p.token || '' });
     };
+
     import('@tauri-apps/api/event')
-      .then(({ listen }) =>
-        listen<{ port: number; token: string }>('engine-ready', (e) => {
-          apply(e.payload);
-        }),
-      )
+      .then(({ listen }) => {
+        const p1 = listen<{ port: number; token: string }>('engine-ready', (e) => apply(e.payload));
+        const p2 = listen<string>('engine-error', (e) => {
+          toast(`引擎启动失败：${String(e.payload ?? '未知错误')}`, 'warn');
+        });
+        return Promise.all([p1, p2]).then((fns) => () => fns.forEach((f) => f()));
+      })
       .then((f) => {
         if (dead) f();
         else unlisten = f;
@@ -44,15 +52,27 @@ function useConnectParams() {
       .catch(() => {
         /* 不在 Tauri 里或没有事件权限时忽略 */
       });
-    // 防止前端挂载晚于 engine-ready 事件（竞态）：主动问一次 Rust 侧
+
+    // 轮询兜底：页面挂载可能晚于事件，Vite 热重载也会重新挂载
     import('@tauri-apps/api/core')
-      .then(({ invoke }) => invoke<{ port?: number; token?: string } | null>('engine_info'))
-      .then((info) => apply(info))
+      .then(({ invoke }) => {
+        const poll = () => {
+          invoke<{ port?: number; token?: string } | null>('engine_info')
+            .then((info) => apply(info))
+            .catch(() => {
+              /* ignore */
+            });
+        };
+        poll();
+        timer = window.setInterval(poll, 700);
+      })
       .catch(() => {
         /* ignore */
       });
+
     return () => {
       dead = true;
+      if (timer !== undefined) window.clearInterval(timer);
       unlisten?.();
     };
   }, []);
