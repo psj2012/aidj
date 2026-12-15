@@ -285,7 +285,21 @@ def cmd_bench_tts(args) -> None:
     print(f"\n结果写到 {outdir / 'results.json'}")
 
 
+def _utf8_stdio() -> None:
+    """Windows 下由 cmd / Explorer 拉起的进程，stdout 默认是 GBK（cp936）；
+    统一成 UTF-8，避免中文输出在管道里乱码或抛 UnicodeEncodeError。"""
+    for name in ("stdout", "stderr"):
+        s = getattr(sys, name, None)
+        if s is None or not hasattr(s, "reconfigure"):
+            continue
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def main(argv: list[str] | None = None) -> None:
+    _utf8_stdio()
     p = argparse.ArgumentParser("aidj", description="本地曲库 AI 电台")
     p.add_argument("--config", default=None, help="config.toml 路径")
     sub = p.add_subparsers(dest="cmd", required=True)

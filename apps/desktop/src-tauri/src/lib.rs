@@ -6,7 +6,7 @@
 //! 3. 前端收到事件后连 ws://127.0.0.1:{port} 并先发 auth
 //! 4. 窗口关闭 / 应用退出时 kill 引擎
 
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
@@ -97,7 +97,10 @@ fn spawn_engine(app: &tauri::AppHandle) {
         cmd.args(&args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .stdin(Stdio::null());
+            .stdin(Stdio::null())
+            // 引擎输出统一走 UTF-8，不然 GBK 字节会让下面的读取线程解码失败
+            .env("PYTHONUTF8", "1")
+            .env("PYTHONIOENCODING", "utf-8");
         if let Some(c) = cwd {
             cmd.current_dir(c);
         }
@@ -129,6 +132,24 @@ fn spawn_engine(app: &tauri::AppHandle) {
     let _ = app.emit("engine-error", format!("启动引擎失败：{last_err}"));
 }
 
+/// 逐行读子进程输出，非法 UTF-8 用替换符兜底（不会像 BufRead::lines() 那样整条线程挂掉）。
+fn read_lines_lossy<R: std::io::Read>(r: R, mut f: impl FnMut(String)) {
+    use std::io::BufRead;
+    let mut reader = BufReader::new(r);
+    let mut buf: Vec<u8> = Vec::new();
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) => return,
+            Ok(_) => {
+                let line = String::from_utf8_lossy(&buf);
+                f(line.trim_end_matches(['\r', '\n']).to_string());
+            }
+            Err(_) => return,
+        }
+    }
+}
+
 fn attach_and_store(app: &tauri::AppHandle, mut child: Child) {
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -136,7 +157,7 @@ fn attach_and_store(app: &tauri::AppHandle, mut child: Child) {
     if let Some(out) = stdout {
         let app2 = app.clone();
         std::thread::spawn(move || {
-            for line in BufReader::new(out).lines().map_while(Result::ok) {
+            read_lines_lossy(out, |line| {
                 eprintln!("[engine] {line}");
                 if let Some(rest) = line.strip_prefix("READY ") {
                     if let Ok(v) = serde_json::from_str::<serde_json::Value>(rest) {
@@ -144,20 +165,20 @@ fn attach_and_store(app: &tauri::AppHandle, mut child: Child) {
                             *st.0.lock().unwrap() = Some(v.clone());
                         }
                         let _ = app2.emit("engine-ready", v);
-                        continue;
+                        return;
                     }
                 }
                 let _ = app2.emit("engine-log", line);
-            }
+            });
         });
     }
     if let Some(err) = stderr {
         let app3 = app.clone();
         std::thread::spawn(move || {
-            for line in BufReader::new(err).lines().map_while(Result::ok) {
+            read_lines_lossy(err, |line| {
                 eprintln!("[engine:err] {line}");
                 let _ = app3.emit("engine-log", line);
-            }
+            });
         });
     }
 
