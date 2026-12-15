@@ -50,6 +50,18 @@ class Radio:
         self._last_tag_index: int | None = None
         self._last_talk_start = 0
 
+        # ---- 运行时控制（M0：线程化 / 事件 / 热更新） ----
+        self._stop_evt = threading.Event()
+        self._pause_evt = threading.Event()
+        self._skip_talk = False
+        self._next_req = False
+        self._thread: threading.Thread | None = None
+        self._subs: list = []
+        self._pos = 0
+        self._line_queue: list[tuple[int, str, str]] = []
+        self._last_progress_emit = 0
+        self.running = False
+
     # ---------- 选歌与准备 ----------
 
     def _kind_for(self, index: int) -> str:
@@ -89,7 +101,7 @@ class Radio:
                         self._last_tag_index = self.track_count
                     dialog = [(self.hosts[i]["name"], t) for i, t in lines]
                     text = " / ".join(f"{nm}：{t}" for nm, t in dialog)
-                    mono = self._join_turns(lines)
+                    mono, offsets = self._join_turns(lines)
                     if self.box is not None:
                         self.box.mark_used(letter)
                 elif self.hosts:
@@ -98,7 +110,7 @@ class Radio:
                         self._last_tag_index = self.track_count
                     dialog = [(self.hosts[i]["name"], t) for i, t in lines]
                     text = " / ".join(f"{nm}：{t}" for nm, t in dialog)
-                    mono = self._join_turns(lines)
+                    mono, offsets = self._join_turns(lines)
                 else:
                     text = self.writer.write(kind, self.prev_tracks, track, allow_tags=allow)
                     if text.startswith("["):
@@ -108,9 +120,11 @@ class Radio:
                 audio = np.stack([mono, mono], axis=1)
             except Exception as exc:
                 print(f"[DJ] 口播生成失败（{type(exc).__name__}: {exc}），这一段直接放音乐。")
+                self.emit("error", where="talk", message=f"{type(exc).__name__}: {exc}")
                 text, audio, dialog = "", None, []
         return {"track": track, "buf": buf, "index": index, "kind": kind,
                 "text": text, "audio": audio, "dialog": dialog,
+                "dialog_offsets": (offsets if dialog else None),
                 "prep_seconds": time.monotonic() - t0}
 
     def _pick_next(self, index: int):
@@ -152,12 +166,20 @@ class Radio:
         gap = np.zeros(int(0.30 * self.sr), dtype=np.float32)
         long_gap = np.zeros(int(0.50 * self.sr), dtype=np.float32)
         parts: list[np.ndarray] = []
+        offsets: list[int] = []
+        cursor = 0
         for n, (hi, txt) in enumerate(lines):
             speak = txt if getattr(self.tts, "supports_tags", False) else strip_tags(txt)
-            parts.append(self._synth_line(self.hosts[hi], speak))
+            seg = self._synth_line(self.hosts[hi], speak)
+            offsets.append(cursor)
+            parts.append(seg)
+            cursor += len(seg)
             if n != len(lines) - 1:
-                parts.append(long_gap if len(lines) >= 5 and n == len(lines) // 2 - 1 else gap)
-        return np.concatenate(parts) if parts else np.zeros(1, dtype=np.float32)
+                g = long_gap if len(lines) >= 5 and n == len(lines) // 2 - 1 else gap
+                parts.append(g)
+                cursor += len(g)
+        mono = np.concatenate(parts) if parts else np.zeros(1, dtype=np.float32)
+        return mono, offsets
 
     # ---------- 音压统一 ----------
 
@@ -221,17 +243,159 @@ class Radio:
         if len(self.prev_tracks) > 4:
             self.prev_tracks.pop(0)
         self.track_count += 1
+        self.emit("now_playing", title=track.title, artist=track.artist, album=track.album,
+                  path=track.path, kind=item["kind"], start=int(start), length=int(length),
+                  talk_at=talk_at, index=item["index"])
+        if talk_at is not None:
+            if item.get("dialog"):
+                offs = item.get("dialog_offsets") or [0] * len(item["dialog"])
+                for (nm, txt), off in zip(item["dialog"], offs):
+                    self._line_queue.append((talk_at + int(off), nm, txt))
+            elif item.get("text"):
+                self._line_queue.append((talk_at, self.cfg.persona.name, item["text"]))
+        self.emit("queue_changed", queue=self.queue_snapshot())
 
     def next_start_for(self, start: int, length: int) -> int:
         return start + max(1, length - self._xfade(length))
 
     # ---------- 主循环 ----------
 
+    # ---------- 运行时控制（M0） ----------
+
+    def subscribe(self, cb) -> None:
+        self._subs.append(cb)
+
+    def emit(self, event: str, **data) -> None:
+        ev = {"event": event, "data": data, "ts": time.time(), "pos": int(getattr(self, "_pos", 0))}
+        for cb in list(self._subs):
+            try:
+                cb(ev)
+            except Exception:
+                pass
+
+    def queue_snapshot(self, n: int = 5) -> list[dict]:
+        out = []
+        for it in self.play_log:
+            if it["start"] + it["length"] > self._pos:
+                t: Track = it["track"]
+                out.append({"title": t.title, "artist": t.artist, "kind": it["kind"],
+                            "start": int(it["start"]), "length": int(it["length"])})
+                if len(out) >= n:
+                    break
+        return out
+
+    def start(self, sink, verbose: bool = True) -> None:
+        """后台线程启动。sink(block) 通常是 sounddevice 的 stream.write。"""
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop_evt.clear()
+        self._thread = threading.Thread(target=self._loop, args=(sink, None, False, verbose), daemon=True)
+        self._thread.start()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        self._stop_evt.set()
+        self._pause_evt.clear()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout)
+        self.running = False
+
+    def pause(self) -> None:
+        self._pause_evt.set()
+        self.emit("paused")
+
+    def resume(self) -> None:
+        self._pause_evt.clear()
+        self.emit("resumed")
+
+    def skip_talk(self) -> None:
+        self._skip_talk = True
+
+    def skip_next(self) -> None:
+        self._next_req = True
+
+    def apply_config(self, patch: dict) -> dict:
+        """热更新：不重启，下一段口播/下一首就生效。"""
+        r = self.cfg.radio
+        applied = {}
+        for k in ("speak_every", "long_every", "crossfade", "duck_db", "music_gain", "voice_gain",
+                  "talk_offset", "emotion_tags", "mode", "track_loudness_db"):
+            if k in patch:
+                setattr(r, k, patch[k])
+                applied[k] = patch[k]
+        if "duck_db" in applied:
+            self.mix.duck_level = float(10 ** (float(r.duck_db) / 20.0))
+        if "mode" in applied:
+            self.seq.mode = r.mode
+        if "voice_id" in patch and self.hosts:
+            self.hosts[0]["voice_id"] = patch["voice_id"]
+            applied["voice_id"] = patch["voice_id"]
+        if "letter_every" in patch:
+            self.cfg.letters.every = int(patch["letter_every"])
+            applied["letter_every"] = patch["letter_every"]
+        if hasattr(self.writer, "use_tags"):
+            self.writer.use_tags = bool(r.emotion_tags) and bool(getattr(self.tts, "supports_tags", False))
+        self.emit("config", applied=applied)
+        return applied
+
+    def apply_preset(self, name: str) -> dict:
+        """chatty=热闹（默认） quiet=少说话（只留开场/整点）"""
+        if name == "quiet":
+            return self.apply_config({"speak_every": 0, "long_every": 0, "letter_every": 0})
+        return self.apply_config({"speak_every": 1, "long_every": 3, "letter_every": 4})
+
+    def snapshot(self) -> dict:
+        return {
+            "running": self.running, "paused": self._pause_evt.is_set(), "pos": self._pos,
+            "track": ({"title": self.cur.title, "artist": self.cur.artist, "album": self.cur.album}
+                      if self.cur else None),
+            "start": self.cur_start, "length": self.cur_len,
+            "queue": self.queue_snapshot(),
+            "hosts": [{"name": h.get("name"), "voice_id": h.get("voice_id", "")} for h in self.hosts],
+            "config": {"speak_every": self.cfg.radio.speak_every, "long_every": self.cfg.radio.long_every,
+                       "crossfade": self.cfg.radio.crossfade, "duck_db": self.cfg.radio.duck_db,
+                       "emotion_tags": self.cfg.radio.emotion_tags, "mode": self.cfg.radio.mode,
+                       "letter_every": self.cfg.letters.every},
+        }
+
+    # ---------- 主循环 ----------
+
+    def _emit_due_lines(self, pos: int) -> None:
+        while self._line_queue and self._line_queue[0][0] <= pos:
+            at, name, txt = self._line_queue.pop(0)
+            self.emit("dialog_line", host=name, text=txt, at=int(at))
+
+    def _do_next(self, pos: int, verbose: bool) -> int:
+        if self.nxt is None:
+            self._start_prepare()
+            waited = 0.0
+            while self.nxt is None and waited < 8.0 and not self._stop_evt.is_set():
+                time.sleep(0.05)
+                waited += 0.05
+        with self.lock:
+            nxt, self.nxt = self.nxt, None
+        self.mix.clips = []           # 硬切：丢掉当前曲目的剩余和口播
+        self.mix._duck_state = 1.0
+        self._line_queue.clear()
+        if nxt is None:
+            return pos
+        self._schedule(nxt, pos)
+        if verbose:
+            self._print_segment(nxt, pos)
+        self._start_prepare()
+        return pos
+
     def run(self, sink, stop_after_tracks: int | None = None, realtime: bool = True,
             verbose: bool = True) -> None:
-        """sink(block: np.ndarray) 负责播放或写文件；realtime=True 时按墙钟节奏喂块。"""
+        """兼容旧接口：阻塞跑完（离线渲染 / CLI 播放用）。"""
+        self._loop(sink, stop_after_tracks, realtime, verbose)
+
+    def _loop(self, sink, stop_after_tracks, realtime, verbose) -> None:
         t0 = time.monotonic()
         pos = 0
+        self._pos = 0
+        self._stop_evt.clear()
+        self.running = True
+        self.emit("state", **self.snapshot())
         first = self.seq.next(None)
         item = self._prepare(first, 0)
         self._schedule(item, 0)
@@ -239,7 +403,22 @@ class Radio:
             self._print_segment(item, 0)
         self._start_prepare()
 
-        while True:
+        while not self._stop_evt.is_set():
+            if self._pause_evt.is_set():
+                time.sleep(0.05)
+                t0 += 0.05
+                continue
+            if self._skip_talk:
+                self._skip_talk = False
+                self.mix.clips = [c for c in self.mix.clips if c.kind != "voice"]
+                self._line_queue.clear()
+                self.emit("talk_skipped")
+            if self._next_req:
+                self._next_req = False
+                pos = self._do_next(pos, verbose)
+                self._pos = pos
+                continue
+
             with self.lock:
                 nxt = self.nxt
             upcoming_start = (nxt.get("start") if nxt else None)
@@ -248,8 +427,7 @@ class Radio:
                 nxt["start"] = upcoming_start
 
             if nxt is None:
-                self._start_prepare()      # 幂等：已经在准备就直接返回
-                # 下一首还没准备好时，不允许时间线越过它该出场的位置（离线渲染会一路空转到天亮）
+                self._start_prepare()
                 guard = self.next_start_for(self.cur_start, self.cur_len) - int(self.sr * 3)
                 if pos >= guard:
                     time.sleep(0.02)
@@ -260,12 +438,17 @@ class Radio:
                 self._schedule(nxt, upcoming_start)
                 if verbose:
                     self._print_segment(nxt, upcoming_start)
-                self._start_prepare()      # 这首排上以后，立刻在后台准备再下一首
+                self._start_prepare()
 
             block = self.mix.render(pos, BLOCK)
             sink(block)
             pos += BLOCK
-
+            self._pos = pos
+            self._emit_due_lines(pos)
+            if pos - self._last_progress_emit >= int(0.5 * self.sr):
+                self._last_progress_emit = pos
+                self.emit("progress", pos=int(pos), start=int(self.cur_start), total=int(self.cur_len),
+                          into=int(pos - self.cur_start))
             self.mix.prune(pos - self.sr)
             if stop_after_tracks and len(self.play_log) >= stop_after_tracks:
                 last = self.play_log[stop_after_tracks - 1]
@@ -276,6 +459,9 @@ class Radio:
                 delay = target - time.monotonic()
                 if delay > 0:
                     time.sleep(delay)
+
+        self.running = False
+        self.emit("stopped")
 
     # ---------- 日志 ----------
 

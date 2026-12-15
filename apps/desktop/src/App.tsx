@@ -1,0 +1,165 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ErrorBar, Toasts } from './components/Feedback';
+import Nav, { type PageKey } from './components/Nav';
+import TopBar from './components/TopBar';
+import { fmtClock } from './lib/format';
+import { applyThemeMode, readThemeMode, saveThemeMode, type ThemeMode } from './lib/theme';
+import { toast } from './lib/toast';
+import { readConnectParams, useRadioSocket } from './lib/useRadioSocket';
+import HostsPage from './pages/HostsPage';
+import LettersPage from './pages/LettersPage';
+import LibraryPage from './pages/LibraryPage';
+import RadioPage from './pages/RadioPage';
+import SettingsPage from './pages/SettingsPage';
+
+/**
+ * 连接参数来源：
+ * 1) 浏览器 / 调试：URL ?ws=ws://127.0.0.1:8765&token=xxx
+ * 2) Tauri 壳：监听 "engine-ready" 事件，拿 Rust 侧从引擎 READY 行解析出的 port + token
+ */
+function useConnectParams() {
+  const initial = useMemo(() => readConnectParams(), []);
+  const [params, setParams] = useState(initial);
+
+  useEffect(() => {
+    const hasWsInUrl = new URLSearchParams(window.location.search).has('ws');
+    const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+    if (hasWsInUrl || !inTauri) return;
+
+    let unlisten: (() => void) | undefined;
+    let dead = false;
+    const apply = (p: { port?: number; token?: string } | null | undefined) => {
+      if (p && p.port) setParams({ ws: `ws://127.0.0.1:${p.port}`, token: p.token || '' });
+    };
+    import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen<{ port: number; token: string }>('engine-ready', (e) => {
+          apply(e.payload);
+        }),
+      )
+      .then((f) => {
+        if (dead) f();
+        else unlisten = f;
+      })
+      .catch(() => {
+        /* 不在 Tauri 里或没有事件权限时忽略 */
+      });
+    // 防止前端挂载晚于 engine-ready 事件（竞态）：主动问一次 Rust 侧
+    import('@tauri-apps/api/core')
+      .then(({ invoke }) => invoke<{ port?: number; token?: string } | null>('engine_info'))
+      .then((info) => apply(info))
+      .catch(() => {
+        /* ignore */
+      });
+    return () => {
+      dead = true;
+      unlisten?.();
+    };
+  }, []);
+
+  return params;
+}
+
+export default function App() {
+  const params = useConnectParams();
+  const rt = useRadioSocket(params);
+
+  const [page, setPage] = useState<PageKey>('radio');
+  const [muted, setMuted] = useState(false);
+  const [clock, setClock] = useState(() => fmtClock(new Date()));
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => readThemeMode());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(fmtClock(new Date())), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    saveThemeMode(themeMode);
+    return applyThemeMode(themeMode);
+  }, [themeMode]);
+
+  const { send } = rt;
+
+  // 键盘快捷键（DESIGN §7）：空格 播放/暂停 · N 下一首 · S 跳过这段话 · M 静音 · L 念一封来信
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (
+        el &&
+        (el.tagName === 'INPUT' ||
+          el.tagName === 'TEXTAREA' ||
+          el.tagName === 'SELECT' ||
+          el.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.code === 'Space') {
+        if (el && el.tagName === 'BUTTON') return; // 让聚焦的按钮自己处理空格
+        e.preventDefault();
+        send('toggle');
+        return;
+      }
+      switch (e.key.toLowerCase()) {
+        case 'n':
+          send('next');
+          break;
+        case 's':
+          send('skip_talk');
+          break;
+        case 'm':
+          setMuted((m) => !m);
+          break;
+        case 'l':
+          toast('「念一封来信」需要引擎支持');
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [send]);
+
+  const onToggleMute = useCallback(() => setMuted((m) => !m), []);
+
+  return (
+    <div className="app">
+      <TopBar
+        status={rt.status}
+        statusDetail={rt.statusDetail}
+        paused={rt.paused}
+        config={rt.config}
+        send={rt.send}
+        muted={muted}
+        onToggleMute={onToggleMute}
+        clock={clock}
+      />
+      <ErrorBar err={rt.engineError} onClose={rt.clearEngineError} />
+
+      <div className="shell">
+        <Nav page={page} onNavigate={setPage} />
+        <main className="main">
+          {page === 'radio' ? <RadioPage rt={rt} /> : null}
+          {page === 'hosts' ? <HostsPage hosts={rt.hosts} send={rt.send} /> : null}
+          {page === 'letters' ? <LettersPage /> : null}
+          {page === 'library' ? <LibraryPage /> : null}
+          {page === 'settings' ? (
+            <SettingsPage
+              config={rt.config}
+              send={rt.send}
+              connected={rt.status === 'connected'}
+              statusDetail={rt.statusDetail}
+              wsUrl={params.ws}
+              themeMode={themeMode}
+              onThemeMode={setThemeMode}
+            />
+          ) : null}
+        </main>
+      </div>
+
+      <Toasts />
+    </div>
+  );
+}

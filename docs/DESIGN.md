@@ -133,3 +133,60 @@
 **推荐组合**：Figma（视觉）→ 设计 token 导出 JSON → React + Tailwind + Framer Motion（界面/微交互）→ Rive（声音球）→ ComfyUI（只出图）。
 
 如果想让 AI 直接产出界面代码：**v0.dev** 或 **Figma Make** 都比 ComfyUI 靠谱一个量级——它们输出的是可用的 React/Tailwind 代码，ComfyUI 输出的是图片。
+
+---
+
+## 附录 A：本地控制面协议（M0 已实现，`aidj/server.py`）
+
+桌面壳用 `python -m aidj serve` 启动引擎，引擎在 stdout 打一行：
+
+```
+READY {"port": 54321, "token": "a1b2c3...", "pid": 1234}
+```
+
+前端随即连 `ws://127.0.0.1:<port>`，**第一帧必须是鉴权**：
+
+```json
+{"type":"auth","token":"<token>"}
+```
+
+### 服务端 → 前端
+
+| `event` | `data` | 说明 |
+|---|---|---|
+| `state` | `snapshot()` | 连上后立即发一次；`{running, paused, pos, track, start, length, queue, hosts, config}` |
+| `now_playing` | `{title, artist, album, path, kind, start, length, talk_at, index}` | 新一段（曲目+串场）排进时间线时；`start/length` 为 44100Hz 样本数 |
+| `progress` | `{pos, start, total}` | 每 0.5 秒；当前进度 = `(pos - start) / total` |
+| `dialog_line` | `{host, text, at}` | 口播**真正开始响**的那一刻才推，不是生成时 |
+| `queue_changed` | `{queue: [{title, artist, kind, start, length}]}` | 队列变化 |
+| `config` | `{applied: {...}}` | 热更新结果 |
+| `paused` / `resumed` / `talk_skipped` / `stopped` | `{}` | 状态迁移 |
+| `error` | `{where, message}` | 准备阶段异常（TTS/LLM） |
+
+### 前端 → 服务端
+
+```json
+{"type":"cmd","cmd":"...","payload":{}}
+```
+回执：`{"type":"ack","cmd":"...","ok":true,"data":...}` 或 `{"ok":false,"error":"..."}`。
+
+| `cmd` | `payload` | 说明 |
+|---|---|---|
+| `get_state` | — | 取快照 |
+| `pause` / `resume` / `toggle` | — | 暂停/继续（暂停时位置冻结） |
+| `next` | — | 立刻切下一首（硬切） |
+| `skip_talk` | — | 跳过当前正在播的这段话，音乐继续 |
+| `set_config` | `{speak_every, long_every, crossfade, duck_db, emotion_tags, mode, voice_id, letter_every, ...}` | 热更新，不重启 |
+| `set_preset` | `{"name":"chatty"}` / `{"name":"quiet"}` | 热闹 / 少说话 |
+| `shutdown` | — | 退出服务 |
+
+### 引擎侧 API（`aidj/engine.py` 的 `Radio`）
+
+```python
+radio.subscribe(cb)          # cb(event_dict)；在音频线程调用，实现要非阻塞
+radio.start(sink)            # 后台线程启动，sink(block) = sounddevice stream.write
+radio.stop() / pause() / resume() / skip_talk() / skip_next()
+radio.apply_config(patch)    # 返回实际生效的键
+radio.apply_preset("chatty"|"quiet")
+radio.snapshot()
+```

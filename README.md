@@ -166,6 +166,28 @@ D:\AIDJ
 └─ out\                     渲染样本、试听文件、音色样本
 ```
 
+## 5.5 桌面端（Tauri 2 + React）
+
+引擎侧已就绪（M0）：`python -m aidj serve` 启动本地 WebSocket 控制面（只监听 127.0.0.1，带一次性 token 鉴权）。
+
+```bash
+# 终端 A：引擎（真实声卡播放）
+python -m aidj serve --port 8765 --token dev
+# 终端 B：前端（浏览器里也能看界面）
+cd apps/desktop && npm install && npm run dev
+# 打开 http://localhost:5173/?ws=ws://127.0.0.1:8765&token=dev
+```
+
+Tauri 桌面壳（需要 Rust + MSVC「C++ 生成工具」）：
+
+```bash
+cd apps/desktop && npm run tauri dev
+```
+
+壳会自动拉起 `python -u -m aidj serve`（开发态）或同目录的 `aidj-engine.exe`（打包态），读它的
+`READY {"port":..,"token":..}` 然后把端口与 token 用 `engine-ready` 事件交给前端。
+事件与命令的完整协议见 `docs/DESIGN.md` 附录 A。
+
 ## 6. 已知限制
 
 - 曲库要**本地文件**。汽水音乐的缓存是加密的，不能直接当曲库用（见 `docs/ANALYSIS.md` 的三个场景结论）。

@@ -170,6 +170,44 @@ def cmd_voice_samples(args) -> None:
         print(f"  {p}  ({mono.size / TARGET_SR:.1f}s)")
 
 
+def cmd_serve(args) -> None:
+    """本地 WebSocket 控制面（桌面 App 的 sidecar 入口）。"""
+    cfg = _load_cfg(args.config)
+    if args.mode:
+        cfg.radio.mode = args.mode
+    if args.clip:
+        cfg.radio.clip = args.clip
+    tracks = _tracks(cfg, args)
+    tts = _engine(cfg)
+    seq = Sequencer(tracks, cfg.radio.mode, cfg.radio.no_repeat_window)
+    radio = Radio(cfg, seq, DJWriter(cfg, use_tags=cfg.radio.emotion_tags and getattr(tts, "supports_tags", False)), tts)
+
+    stream = None
+    if args.mute:
+        def sink(block):
+            time.sleep(0.05)
+    else:
+        import sounddevice as sd
+        stream = sd.OutputStream(samplerate=SR, channels=2, dtype="float32", blocksize=BLOCK, device=args.device)
+        stream.start()
+        sink = stream.write
+
+    radio.start(sink, verbose=True)
+    from .server import serve
+    try:
+        serve(radio, port=args.port, token=args.token or "")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        radio.stop()
+        if stream is not None:
+            try:
+                stream.abort(ignore_errors=True)
+                stream.close(ignore_errors=True)
+            except Exception:
+                pass
+
+
 def cmd_letters(args) -> None:
     from .letters_cli import run_letters
     run_letters(args, _load_cfg(args.config), _tracks)
@@ -283,6 +321,16 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--sids", default="")
     s.add_argument("--outdir", default="out/voices")
     s.set_defaults(func=cmd_voice_samples)
+
+    s = sub.add_parser("serve", help="本地 WebSocket 服务（桌面 App 的 sidecar）")
+    s.add_argument("--dir", action="append", help="音乐目录，可给多次")
+    s.add_argument("--mode", choices=["shuffle", "order", "smart"])
+    s.add_argument("--port", type=int, default=0, help="0 = 自动挑空闲端口")
+    s.add_argument("--token", default="", help="留空自动生成，启动时打印在 READY 行")
+    s.add_argument("--mute", action="store_true", help="不出声（无设备/测试用）")
+    s.add_argument("--device", type=int, default=None)
+    s.add_argument("--clip", type=float, default=0.0)
+    s.set_defaults(func=cmd_serve)
 
     s = sub.add_parser("letters", help="听众来信：生成 / 查看 / 手写")
     s.add_argument("--dir", action="append", help="生成点歌时用的曲库，可给多次")
