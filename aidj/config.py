@@ -89,10 +89,36 @@ def _deep_merge(base: dict, extra: dict) -> dict:
     return base
 
 
+def default_config_path() -> Path:
+    """没有显式传 config 路径时去哪儿找：
+    1. 环境变量 AIDJ_CONFIG
+    2. （打包形态）exe 同目录的 config.toml → %APPDATA%\\aidj\\config.toml
+    3. 源码仓库根目录 config.toml → 当前目录 config.toml
+    """
+    import os
+    import sys
+
+    env = os.environ.get("AIDJ_CONFIG")
+    if env:
+        return Path(env)
+    cands: list[Path] = []
+    if getattr(sys, "frozen", False):
+        exe_dir = Path(sys.executable).resolve().parent
+        cands.append(exe_dir / "config.toml")
+        appdata = os.environ.get("APPDATA") or str(Path.home())
+        cands.append(Path(appdata) / "aidj" / "config.toml")
+    cands.append(Path(__file__).resolve().parent.parent / "config.toml")
+    cands.append(Path.cwd() / "config.toml")
+    for c in cands:
+        if c.is_file():
+            return c
+    return cands[0]
+
+
 def load(path: str | Path | None = None) -> Config:
     cfg = Config()
     if path is None:
-        path = Path(__file__).resolve().parent.parent / "config.toml"
+        path = default_config_path()
     p = Path(path)
     if not p.is_file():
         return cfg

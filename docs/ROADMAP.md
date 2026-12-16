@@ -29,11 +29,12 @@
 - [x] 来信插队：`letters_play` 把选中的信插到下一首就念（准备代际 `_prep_gen` 作废旧的预生成）
 - [x] 协议文档：`docs/DESIGN.md` 附录 B
 
-**M3 做成一个能发给朋友的安装包（下一步）**
+**M3 做成一个能发给朋友的安装包（进行中）**
 
-- [ ] 托盘常驻 + 关窗不退出（右键菜单：播放/暂停 · 跳过这段话 · 打开主窗 · 退出）
-- [ ] PyInstaller 把引擎打成 `aidj-engine.exe` sidecar
-- [ ] NSIS 安装包（含 ffmpeg 校验、开机自启）
+- [x] 托盘常驻 + 关窗不退出（右键菜单：播放/暂停 · 下一首 · 跳过这段话 · 显示主窗口 · 退出 AIDJ）
+- [x] 引擎看门狗：子进程意外退出 → 自动拉起 + 前端重连（换端口也能自动跟上）
+- [x] PyInstaller 把引擎打成 `aidj-engine.exe` sidecar（`scripts/build_sidecar.py`，~34MB）
+- [x] NSIS 安装包（`npx tauri build` → `aidj-desktop_0.1.0_x64-setup.exe`，~34.5MB；resources 打 sidecar + config.toml；当前用户安装；secrets.toml 由用户放到安装目录或 `%APPDATA%\aidj\`）
 
 ## 规划（M4 / P1）
 

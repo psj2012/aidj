@@ -208,6 +208,17 @@ cd apps/desktop && npm run tauri dev
 `READY {"port":..,"token":..}` 然后把端口与 token 用 `engine-ready` 事件交给前端。
 事件与命令的完整协议见 `docs/DESIGN.md` 附录 A。
 
+### 打包安装包（M3）
+
+```bash
+python scripts/build_sidecar.py          # ① PyInstaller → build/sidecar/aidj-engine.exe（约 34MB 单文件）
+cd apps/desktop && npm run tauri build   # ② NSIS 安装包 → apps/desktop/src-tauri/target/release/bundle/nsis/
+```
+
+- 安装包是**当前用户安装**（无需管理员），包含桌面壳 + `aidj-engine.exe` sidecar + `config.toml`
+- `secrets.toml`（API key）不打进安装包：装好后把它放到安装目录（与 `config.toml` 同目录）或 `%APPDATA%\aidj\`
+- 桌面端行为：**关窗 = 最小化到托盘**；托盘左键恢复主窗，右键菜单「播放/暂停 · 跳过这段话 · 下一首 · 显示主窗口 · 退出 AIDJ」；引擎子进程意外退出会被看门狗自动拉起并重连
+
 ## 6. 已知限制
 
 - 曲库要**本地文件**。汽水音乐的缓存是加密的，不能直接当曲库用（见 `docs/ANALYSIS.md` 的三个场景结论）。

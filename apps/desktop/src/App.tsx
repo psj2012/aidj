@@ -29,11 +29,12 @@ function useConnectParams() {
     let unlisten: (() => void) | undefined;
     let dead = false;
     let timer: number | undefined;
-    let got = false;
+    let lastKey = '';
     const apply = (p: { port?: number; token?: string } | null | undefined) => {
-      if (dead || got || !p || !p.port) return;
-      got = true;
-      if (timer !== undefined) window.clearInterval(timer);
+      if (dead || !p || !p.port) return;
+      const key = `${p.port}:${p.token || ''}`;
+      if (key === lastKey) return;
+      lastKey = key;
       setParams({ ws: `ws://127.0.0.1:${p.port}`, token: p.token || '' });
     };
 
@@ -43,7 +44,10 @@ function useConnectParams() {
         const p2 = listen<string>('engine-error', (e) => {
           toast(`引擎启动失败：${String(e.payload ?? '未知错误')}`, 'warn');
         });
-        return Promise.all([p1, p2]).then((fns) => () => fns.forEach((f) => f()));
+        const p3 = listen('engine-restarting', () => {
+          toast('引擎意外退出，正在重新拉起…', 'warn');
+        });
+        return Promise.all([p1, p2, p3]).then((fns) => () => fns.forEach((f) => f()));
       })
       .then((f) => {
         if (dead) f();
@@ -99,6 +103,32 @@ export default function App() {
   }, [themeMode]);
 
   const { send, request, muted, letters } = rt;
+
+  // 托盘菜单动作（toggle / skip_talk / next）→ 发给引擎
+  useEffect(() => {
+    const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+    if (!inTauri) return;
+    let un: (() => void) | undefined;
+    let dead = false;
+    import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen<string>('tray-action', (e) => {
+          const id = String(e.payload || '');
+          if (id === 'toggle' || id === 'skip_talk' || id === 'next') send(id);
+        }),
+      )
+      .then((f) => {
+        if (dead) f();
+        else un = f;
+      })
+      .catch(() => {
+        /* ignore */
+      });
+    return () => {
+      dead = true;
+      un?.();
+    };
+  }, [send]);
 
   // 键盘快捷键（DESIGN §7）：空格 播放/暂停 · N 下一首 · S 跳过这段话 · M 静音 · L 念一封来信
   useEffect(() => {
