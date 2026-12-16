@@ -1,19 +1,72 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Slider from '../components/Slider';
 import Toggle from '../components/Toggle';
+import { playBase64Audio, stopAudio } from '../lib/audio';
 import type { ThemeMode } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { clamp } from '../lib/format';
-import type { RadioConfig, SendFn } from '../types';
+import { voiceName } from '../lib/voices';
+import type { ConfigSummary, RadioConfig, RequestFn, SendFn } from '../types';
+
+const DEFAULT_TEST_TEXT = '你好，这里是夜航船，我是你的电台主持人。';
 
 interface SettingsPageProps {
   config: RadioConfig;
   send: SendFn;
+  request: RequestFn;
   connected: boolean;
   statusDetail: string;
   wsUrl: string;
   themeMode: ThemeMode;
   onThemeMode: (mode: ThemeMode) => void;
+}
+
+interface TestLlmAck {
+  ok?: boolean;
+  model?: string;
+  latency_sec?: number;
+  reply?: string;
+  error?: string;
+}
+
+interface TestTtsAck {
+  mime: string;
+  audio_base64: string;
+  duration: number;
+  engine: string;
+}
+
+function errText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function normalizeSummary(d: Partial<ConfigSummary> | null | undefined): ConfigSummary {
+  const tts = (d?.tts ?? {}) as Partial<ConfigSummary['tts']>;
+  const llm = (d?.llm ?? {}) as Partial<ConfigSummary['llm']>;
+  return {
+    llm: {
+      model: typeof llm.model === 'string' ? llm.model : '',
+      base_url: typeof llm.base_url === 'string' ? llm.base_url : '',
+      key_set: llm.key_set === true,
+    },
+    tts: {
+      engine: typeof tts.engine === 'string' ? tts.engine : '',
+      label: typeof tts.label === 'string' ? tts.label : '',
+      voice_id: typeof tts.voice_id === 'string' ? tts.voice_id : '',
+      key_set: tts.key_set === true,
+      engines: Array.isArray(tts.engines) ? tts.engines : [],
+    },
+    hosts: Array.isArray(d?.hosts) ? d!.hosts : [],
+    music_dirs: Array.isArray(d?.music_dirs) ? d!.music_dirs : [],
+    letters: {
+      every: typeof d?.letters?.every === 'number' ? d.letters.every : 4,
+      auto_generate: d?.letters?.auto_generate === true,
+      pending: typeof d?.letters?.pending === 'number' ? d.letters.pending : 0,
+    },
+    radio: (d?.radio ?? {}) as Partial<RadioConfig>,
+    volume: typeof d?.volume === 'number' ? d.volume : 70,
+    muted: d?.muted === true,
+  };
 }
 
 /** 每封来信间隔：拖动防抖 300ms，发 set_config letter_every（引擎支持）。 */
@@ -63,6 +116,7 @@ function LetterEvery({ value, send }: { value: number; send: SendFn }) {
 export default function SettingsPage({
   config,
   send,
+  request,
   connected,
   statusDetail,
   wsUrl,
@@ -85,6 +139,113 @@ export default function SettingsPage({
   const [autostart, setAutostart] = useState(false);
   const [keepLogs, setKeepLogs] = useState(true);
 
+  // config_summary：连上引擎后取一次；切换引擎 / 测试后刷新
+  const [summary, setSummary] = useState<ConfigSummary | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [testText, setTestText] = useState(DEFAULT_TEST_TEXT);
+  const [llmBusy, setLlmBusy] = useState(false);
+  const [llmResult, setLlmResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [ttsBusy, setTtsBusy] = useState(false);
+  const [ttsResult, setTtsResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [switching, setSwitching] = useState<string | null>(null);
+  const refreshTimerRef = useRef<number | undefined>(undefined);
+
+  const loadSummary = useCallback(async () => {
+    try {
+      const data = await request<Partial<ConfigSummary>>('get_config');
+      setSummary(normalizeSummary(data));
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(errText(e));
+    }
+  }, [request]);
+
+  useEffect(() => {
+    if (!connected) return;
+    void loadSummary();
+  }, [connected, loadSummary]);
+
+  useEffect(
+    () => () => {
+      if (refreshTimerRef.current !== undefined) window.clearTimeout(refreshTimerRef.current);
+      stopAudio();
+    },
+    [],
+  );
+
+  const switchEngine = (name: string) => {
+    setSwitching(name);
+    // 切引擎会重建 TTS（可能失败，失败由 ack 的 ok:false 统一弹 toast）
+    const ok = send('set_config', { tts_engine: name });
+    if (!ok) {
+      setSwitching(null);
+      toast('还没连上引擎，切换没有发出去', 'warn');
+      return;
+    }
+    if (refreshTimerRef.current !== undefined) window.clearTimeout(refreshTimerRef.current);
+    // 重建完成后（ack）刷新一次配置摘要
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = undefined;
+      setSwitching(null);
+      void loadSummary();
+    }, 1500);
+  };
+
+  const testLlm = async () => {
+    if (llmBusy) return;
+    setLlmBusy(true);
+    setLlmResult(null);
+    const text = testText.trim();
+    try {
+      const data = await request<TestLlmAck>('test_llm', text ? { text } : {});
+      if (data && data.ok === false) throw new Error(data.error || '模型返回失败');
+      const latency = typeof data?.latency_sec === 'number' ? data.latency_sec.toFixed(2) : '–';
+      setLlmResult({
+        ok: true,
+        text: `${latency} s · ${data?.model || summary?.llm.model || '?'}：${data?.reply ?? ''}`,
+      });
+    } catch (e) {
+      const msg = errText(e);
+      setLlmResult({ ok: false, text: msg });
+      toast(`「测一下」失败：${msg}`, 'warn');
+    } finally {
+      setLlmBusy(false);
+    }
+  };
+
+  const testTts = async () => {
+    if (ttsBusy) return;
+    setTtsBusy(true);
+    setTtsResult(null);
+    const text = testText.trim();
+    try {
+      const data = await request<TestTtsAck>('test_tts', text ? { text } : {});
+      if (!data || !data.audio_base64) throw new Error('引擎没有返回音频');
+      const ok = playBase64Audio(data.mime || 'audio/wav', data.audio_base64);
+      if (!ok) throw new Error('无法播放返回的音频');
+      const dur = typeof data.duration === 'number' ? data.duration.toFixed(2) : '–';
+      setTtsResult({
+        ok: true,
+        text: `${dur} s · 引擎 ${data.engine || summary?.tts.engine || '?'}`,
+      });
+    } catch (e) {
+      const msg = errText(e);
+      setTtsResult({ ok: false, text: msg });
+      toast(`「测一句」失败：${msg}`, 'warn');
+    } finally {
+      setTtsBusy(false);
+    }
+  };
+
+  const noSummaryHint = !connected
+    ? '未连接引擎，暂时读不到配置摘要。'
+    : loadError
+      ? `读取配置失败：${loadError}`
+      : '正在读取配置…';
+
+  const tts = summary?.tts;
+  const engines = tts?.engines ?? [];
+
   return (
     <div className="page page-narrow">
       <section className="card">
@@ -103,44 +264,131 @@ export default function SettingsPage({
       </section>
 
       <section className="card">
-        <h4 className="sec-title">大模型（写词）</h4>
-        <div className="form-stack">
+        <h4 className="sec-title">
+          大模型（写词）
+          <span className="sec-note">
+            {summary ? (summary.llm.key_set ? '密钥已配置' : '密钥未配置') : ''}
+          </span>
+        </h4>
+        {summary ? (
+          <>
+            <div className="kv-row">
+              <span className="kv-key">模型</span>
+              <span className="kv-val">{summary.llm.model || '—'}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">接口地址</span>
+              <span className="kv-val">{summary.llm.base_url || '—'}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">API Key</span>
+              <span className={`badge ${summary.llm.key_set ? 'ok' : 'fail'}`}>
+                {summary.llm.key_set ? '已配置' : '未配置'}
+              </span>
+            </div>
+          </>
+        ) : (
+          <div className="hint">{noSummaryHint}</div>
+        )}
+        <div className="field-row" style={{ marginTop: 10 }}>
           <input
             type="text"
-            defaultValue="https://st8tp3ajl0df3n8b8l8qu.apigateway-cn-beijing.volceapi.com/v1"
-            aria-label="大模型接口地址"
+            value={testText}
+            onChange={(e) => setTestText(e.target.value)}
+            aria-label="测试句子"
+            placeholder="测试句子"
             spellCheck={false}
           />
-          <input type="text" defaultValue="doubao-seed-2.1-pro" aria-label="大模型名称" spellCheck={false} />
-          <div className="field-row">
-            <input type="text" defaultValue="sk-••••••••••••••••" aria-label="大模型 API Key（已打码）" spellCheck={false} />
-            <button type="button" className="btn" onClick={() => toast('「测一下」需要引擎支持')}>
-              测一下
-            </button>
-          </div>
+          <button type="button" className="btn" onClick={() => void testLlm()} disabled={llmBusy || !connected}>
+            {llmBusy ? '测试中…' : '测一下'}
+          </button>
         </div>
-        <div className="hint">key 一律打码显示，编辑时才展开（当前为占位，未接引擎）。</div>
+        {llmResult ? (
+          <div className="hint" style={{ color: llmResult.ok ? undefined : 'var(--danger)' }}>
+            {llmResult.ok ? `耗时 ${llmResult.text}` : `失败：${llmResult.text}`}
+          </div>
+        ) : null}
+        <div className="hint">密钥在 secrets.toml，此处仅显示是否已配置。</div>
       </section>
 
       <section className="card">
-        <h4 className="sec-title">语音（说话）</h4>
-        <div className="form-stack">
-          <select defaultValue="volc3" aria-label="语音合成通道">
-            <option value="volc3">豆包语音合成 3.0（volc3）</option>
-            <option value="edge">Edge（免费）</option>
-            <option value="kokoro">Kokoro（本地离线）</option>
-          </select>
-          <div className="field-row">
-            <input
-              type="text"
-              defaultValue="efd••••••-••••-••••-••••-••••••••••"
-              aria-label="语音 API Key（已打码）"
-              spellCheck={false}
-            />
-            <button type="button" className="btn" onClick={() => toast('「测一句」需要引擎支持')}>
-              测一句
-            </button>
+        <h4 className="sec-title">
+          语音（说话）
+          <span className="sec-note">{tts ? tts.engine : ''}</span>
+        </h4>
+        {summary && tts ? (
+          <>
+            <div className="kv-row">
+              <span className="kv-key">当前引擎</span>
+              <span className="kv-val">{tts.label || tts.engine || '—'}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">音色</span>
+              <span className="kv-val">{tts.voice_id ? voiceName(tts.voice_id) : '—'}</span>
+            </div>
+            <div className="kv-row">
+              <span className="kv-key">API Key</span>
+              <span className={`badge ${tts.key_set ? 'ok' : 'fail'}`}>
+                {tts.key_set ? '已配置' : '未配置'}
+              </span>
+            </div>
+          </>
+        ) : (
+          <div className="hint">{noSummaryHint}</div>
+        )}
+
+        {engines.length > 0 ? (
+          <>
+            <div className="meta-line" style={{ margin: '10px 0 2px' }}>
+              可用引擎（点一行切换，仅已配置的可选）
+            </div>
+            {engines.map((eng) => {
+              const current = eng.current || eng.name === tts?.engine;
+              const canSwitch = eng.configured && !current && connected && switching === null;
+              return (
+                <div className="vrow" key={eng.name}>
+                  <button
+                    type="button"
+                    className="mini"
+                    disabled={!canSwitch}
+                    onClick={() => switchEngine(eng.name)}
+                    aria-label={`切换到 ${eng.label || eng.name}`}
+                    title={
+                      current
+                        ? '当前引擎'
+                        : !eng.configured
+                          ? '缺少密钥，无法切换'
+                          : `切换到 ${eng.label || eng.name}`
+                    }
+                  >
+                    {current ? '●' : '○'}
+                  </button>
+                  <span className="vname">{eng.label || eng.name}</span>
+                  <span className="vdesc">· {eng.name}</span>
+                  {current ? <span className="badge accent">当前</span> : null}
+                  {!eng.configured ? <span className="badge fail">未配置</span> : null}
+                  <span className="vmeta">
+                    {switching === eng.name ? '切换中…' : current ? '使用中' : eng.configured ? '点击切换' : '缺密钥'}
+                  </span>
+                </div>
+              );
+            })}
+          </>
+        ) : null}
+
+        <div className="field-row" style={{ marginTop: 10 }}>
+          <button type="button" className="btn" onClick={() => void testTts()} disabled={ttsBusy || !connected}>
+            {ttsBusy ? '合成中…' : '测一句'}
+          </button>
+          <span className="meta-line">用上面的测试句子走当前引擎合成并播放</span>
+        </div>
+        {ttsResult ? (
+          <div className="hint" style={{ color: ttsResult.ok ? undefined : 'var(--danger)' }}>
+            {ttsResult.ok ? `已播放 · 耗时 ${ttsResult.text}` : `失败：${ttsResult.text}`}
           </div>
+        ) : null}
+        <div className="hint">
+          切换 TTS 引擎会重建合成链路，并落盘到 settings.json；缺密钥时引擎会拒绝并在这里提示。
         </div>
       </section>
 

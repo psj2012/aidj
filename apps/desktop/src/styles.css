@@ -143,6 +143,19 @@ code {
   min-width: 0;
 }
 
+.vol-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.vol-range {
+  width: 76px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 .onair-dot {
   flex: 0 0 auto;
   width: 8px;
@@ -1157,6 +1170,16 @@ input[type='range'] {
 .vrow .mini:hover {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+}
+
+.vrow .mini:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.vrow .mini:disabled:hover {
+  background: transparent;
+  border-color: var(--border);
 }
 
 .vname {

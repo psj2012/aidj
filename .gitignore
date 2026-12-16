@@ -30,3 +30,6 @@ install.log
 # 系统
 .DS_Store
 Thumbs.db
+
+# 运行期设置（桌面端持久化覆盖）
+settings.json

@@ -11,10 +11,14 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
 import json
+import os
 import secrets
 import sys
 import time
+import wave
 
 try:
     from websockets.asyncio.server import serve as ws_serve
@@ -22,6 +26,54 @@ try:
 except Exception:                                   # 旧版 websockets
     from websockets import serve as ws_serve        # type: ignore
     from websockets.exceptions import ConnectionClosed  # type: ignore
+
+
+def wav_b64(mono, sr: int = 44100) -> tuple[str, float]:
+    """float32 单声道 → 16bit WAV 的 base64（给前端 <audio> 直接播）。"""
+    import numpy as np
+    x = np.asarray(mono, dtype=np.float32)
+    if x.ndim > 1:
+        x = x.mean(axis=1)
+    pcm = (np.clip(x, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(int(sr))
+        w.writeframes(pcm)
+    return base64.b64encode(buf.getvalue()).decode("ascii"), round(len(x) / float(sr), 2)
+
+
+def build_config_summary(radio) -> dict:
+    """给设置页看的脱敏配置摘要（绝不返回 key 明文）。"""
+    cfg = radio.cfg
+    from . import tts_providers as tp
+    cur = getattr(radio.tts, "name", cfg.tts.engine)
+    try:
+        conf = set(tp.configured(cfg))
+    except Exception:
+        conf = set()
+    engines = [{
+        "name": name,
+        "label": str(getattr(cls, "label", name)),
+        "configured": name in conf,
+        "current": name == cur,
+    } for name, cls in tp.REGISTRY.items()]
+    voice = str(getattr(radio.tts, "voice", "") or (radio.hosts[0].get("voice_id", "") if radio.hosts else ""))
+    return {
+        "llm": {"model": cfg.llm.model, "base_url": cfg.llm.base_url, "key_set": bool(cfg.llm.api_key)},
+        "tts": {"engine": cur, "label": str(getattr(radio.tts, "label", cur)), "voice_id": voice,
+                "key_set": cur in conf, "engines": engines},
+        "hosts": [{"name": h.get("name"), "voice_id": h.get("voice_id", "")} for h in radio.hosts],
+        "music_dirs": radio._dirs(),
+        "letters": {"every": cfg.letters.every, "auto_generate": cfg.letters.auto_generate,
+                    "pending": len(radio.box.pending()) if radio.box else 0},
+        "radio": {"speak_every": cfg.radio.speak_every, "long_every": cfg.radio.long_every,
+                  "crossfade": cfg.radio.crossfade, "duck_db": cfg.radio.duck_db,
+                  "emotion_tags": cfg.radio.emotion_tags, "mode": cfg.radio.mode,
+                  "letter_every": cfg.letters.every},
+        "volume": radio.volume, "muted": radio.muted,
+    }
 
 
 class Hub:
@@ -79,11 +131,157 @@ class Hub:
             return r.apply_config(dict(payload or {}))
         if cmd == "set_preset":
             return r.apply_preset(str((payload or {}).get("name", "chatty")))
+        if cmd == "get_config":
+            return build_config_summary(r)
+        if cmd == "audition":
+            return self._audition(payload or {})
+        if cmd == "test_tts":
+            return self._test_tts(payload or {})
+        if cmd == "test_llm":
+            return self._test_llm(payload or {})
+        if cmd == "library_info":
+            return r.library_info()
+        if cmd == "rescan":
+            return r.rescan()
+        if cmd == "add_dir":
+            return self._add_dir(str((payload or {}).get("path", "")).strip())
+        if cmd == "remove_dir":
+            return self._remove_dir(str((payload or {}).get("path", "")).strip())
+        if cmd == "track_preview":
+            return self._track_preview(payload or {})
+        if cmd == "set_volume":
+            return r.set_volume((payload or {}).get("volume", 70))
+        if cmd == "mute":
+            return r.set_muted(bool((payload or {}).get("mute", True)))
+        if cmd == "letters_list":
+            return self._letters_payload()
+        if cmd == "letters_generate":
+            return self._letters_generate(payload or {})
+        if cmd == "letters_clear":
+            return self._letters_clear()
+        if cmd == "letters_play":
+            return self._letters_play(payload or {})
         if cmd == "shutdown":
             if self.on_shutdown:
                 self.loop.call_soon(self.on_shutdown)
             return {"shutting_down": True}
         raise ValueError(f"unknown cmd: {cmd}")
+
+    # ---- M2：试听 / 配置 / 曲库 / 来信 ----
+
+    def _box(self):
+        from .letters import LetterBox
+        r = self.radio
+        return r.box if r.box is not None else LetterBox(r.cfg.letters.path)
+
+    def _letters_payload(self) -> dict:
+        letters = [l.to_dict() for l in self._box().load()]
+        pending = sum(1 for l in letters if not l.get("used") and (l.get("text") or "").strip())
+        return {"letters": letters, "pending": pending}
+
+    def _audition(self, payload: dict) -> dict:
+        r = self.radio
+        text = str(payload.get("text") or "").strip() or "你好，这里是夜航船，我是你的电台主持人。"
+        voice = str(payload.get("voice_id") or "").strip()
+        from .tts_providers import build_engine
+        eng = r.tts
+        if voice:
+            cur_name = getattr(r.tts, "name", r.cfg.tts.engine)
+            if cur_name == "volc3" or r.cfg.tts.engine == "volc3":
+                eng = build_engine("volc3", r.cfg)
+                eng.voice = voice
+            elif voice != getattr(r.tts, "voice", None):
+                raise ValueError("当前 TTS 引擎不支持指定音色试听（仅豆包 3.0 支持）")
+        mono = eng.synth(text)
+        b64, dur = wav_b64(mono)
+        return {"voice_id": voice or str(getattr(eng, "voice", "")), "mime": "audio/wav",
+                "audio_base64": b64, "duration": dur, "text": text}
+
+    def _test_tts(self, payload: dict) -> dict:
+        r = self.radio
+        text = str(payload.get("text") or "").strip() or "你好，这里是夜航船，正在测试当前的声音。"
+        mono = r.tts.synth(text)
+        b64, dur = wav_b64(mono)
+        return {"mime": "audio/wav", "audio_base64": b64, "duration": dur,
+                "engine": getattr(r.tts, "name", r.cfg.tts.engine), "label": str(getattr(r.tts, "label", ""))}
+
+    def _test_llm(self, payload: dict) -> dict:
+        r = self.radio
+        text = str(payload.get("text") or "用一句不超过30字的话，对深夜还在听电台的人打个招呼。").strip()
+        t0 = time.monotonic()
+        try:
+            reply = r.writer._call(r.cfg.llm.model, [{"role": "user", "content": text}], 80)
+            return {"ok": True, "model": r.cfg.llm.model, "latency_sec": round(time.monotonic() - t0, 2),
+                    "reply": (reply or "").strip()[:200]}
+        except Exception as exc:
+            return {"ok": False, "model": r.cfg.llm.model, "latency_sec": round(time.monotonic() - t0, 2),
+                    "error": f"{type(exc).__name__}: {exc}"}
+
+    def _track_preview(self, payload: dict) -> dict:
+        path = str(payload.get("path") or "").strip()
+        if not path or not os.path.isfile(path):
+            raise ValueError(f"文件不存在：{path}")
+        r = self.radio
+        from .mixer import decode_audio
+        buf = decode_audio(path, r.sr, 12.0)
+        b64, dur = wav_b64(buf, r.sr)
+        return {"mime": "audio/wav", "audio_base64": b64, "duration": dur, "path": path}
+
+    def _add_dir(self, path: str) -> dict:
+        r = self.radio
+        path = os.path.abspath(path)
+        if not path or not os.path.isdir(path):
+            raise ValueError(f"目录不存在：{path}")
+        from . import config as config_mod
+        dirs = list(r._dirs())
+        if not any(os.path.normcase(d) == os.path.normcase(path) for d in dirs):
+            dirs.append(path)
+        r.cfg.radio.music_dir = dirs[0]
+        r.cfg.radio.music_dirs = dirs[1:]
+        config_mod.save_overrides(r.cfg, {"radio": {"music_dir": dirs[0], "music_dirs": dirs[1:]}})
+        return r.rescan()
+
+    def _remove_dir(self, path: str) -> dict:
+        r = self.radio
+        dirs = [d for d in r._dirs() if os.path.normcase(d) != os.path.normcase(os.path.abspath(path))]
+        if not dirs:
+            raise ValueError("至少要保留一个音乐目录")
+        from . import config as config_mod
+        r.cfg.radio.music_dir = dirs[0]
+        r.cfg.radio.music_dirs = dirs[1:]
+        config_mod.save_overrides(r.cfg, {"radio": {"music_dir": dirs[0], "music_dirs": dirs[1:]}})
+        return r.rescan()
+
+    def _letters_generate(self, payload: dict) -> dict:
+        from .letters import generate_letters
+        r = self.radio
+        try:
+            n = int(payload.get("n") or 3)
+        except (TypeError, ValueError):
+            n = 3
+        n = max(1, min(10, n))
+        box = self._box()
+        new = generate_letters(r.cfg, r.all_tracks, n)
+        for l in new:
+            box.add(l)
+        data = self._letters_payload()
+        data["added"] = len(new)
+        r.emit("letters_changed", letters=data["letters"], pending=data["pending"])
+        return data
+
+    def _letters_clear(self) -> dict:
+        self._box().save([])
+        self.radio.emit("letters_changed", letters=[], pending=0)
+        return {"letters": [], "pending": 0}
+
+    def _letters_play(self, payload: dict) -> dict:
+        r = self.radio
+        lid = str(payload.get("id") or "")
+        target = next((l for l in self._box().load() if l.id == lid), None)
+        if target is None:
+            raise ValueError(f"找不到这封来信：{lid}")
+        r.queue_letter(target)
+        return {"queued": True, "id": lid}
 
     # ---- 连接 ----
     async def handler(self, ws) -> None:

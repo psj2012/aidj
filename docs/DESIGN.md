@@ -190,3 +190,75 @@ radio.apply_config(patch)    # 返回实际生效的键
 radio.apply_preset("chatty"|"quiet")
 radio.snapshot()
 ```
+
+---
+
+## 附录 B：M2 控制面扩展（`get_config` / `audition` / 曲库 / 来信 / 音量）
+
+> 所有命令仍走 `{"type":"cmd","cmd":"...","payload":{...}}` → `{"type":"ack","cmd":"...","ok":true,"data":{...}}`。
+> 失败时 `ok:false, "error":"..."`。
+
+### 新增命令
+
+| `cmd` | `payload` | ack `data` |
+|---|---|---|
+| `get_config` | — | `config_summary`（见下） |
+| `audition` | `{voice_id, text?}` | `{voice_id, mime:"audio/wav", audio_base64, duration}` —— 用指定音色合成一句话（默认「你好，这里是夜航船，我是你的电台主持人。」） |
+| `test_tts` | `{text?}` | `{mime, audio_base64, duration, engine}` —— 用当前引擎合成一句 |
+| `test_llm` | `{text?}` | `{ok:true, model, latency_sec, reply}`；失败 `ok:false, error` |
+| `library_info` | — | `library_info`（见下） |
+| `rescan` | — | `library_info`（同时广播 `library_changed`） |
+| `add_dir` | `{path}` | `library_info`（不存在则 `ok:false`；成功后广播 `library_changed`，并持久化到 `settings.json`） |
+| `remove_dir` | `{path}` | `library_info` |
+| `track_preview` | `{path}` | `{mime:"audio/wav", audio_base64, duration}` —— 曲目前 12 秒 |
+| `set_volume` | `{volume: 0..100}` | `{volume, muted}` |
+| `mute` | `{mute: bool}` | `{volume, muted}` |
+| `letters_list` | — | `{letters: [letter...], pending: int}` |
+| `letters_generate` | `{n?: 3}` | `{added: int, letters: [letter...], pending: int}` |
+| `letters_clear` | — | `{letters: [], pending: 0}` |
+| `letters_play` | `{id}` | `{queued: true}` —— 把信插队到下一次切歌时就念（会立刻跳过去） |
+
+`letter` = `{id, sender, city, song, text, created, used}`。
+
+`set_config` 新增可热更新的键：
+- `tts_engine`：`"volc3" | "edge" | "kokoro" | "sapi" | "auto" | "openai" | "minimax" | "dashscope" | "azure" | "volc"`（切换会重建 TTS 引擎，缺 key 时 ack `ok:false`）
+- `hosts`：`{"0": "voice_id", "1": "voice_id"}`（按主持人下标改音色；旧的 `voice_id` 等价于 `hosts.0`）
+- 其余（`speak_every / long_every / crossfade / duck_db / emotion_tags / mode / letter_every`）不变
+- 上述改动会落盘到 `settings.json`（与 `config.toml` 同目录，已 gitignore），下次启动自动应用
+
+### `config_summary`
+
+```json
+{
+  "llm":   {"model": "doubao-seed-2.1-pro", "base_url": "https://...", "key_set": true},
+  "tts":   {"engine": "volc3", "label": "豆包 3.0（multi_male_...）", "voice_id": "...", "key_set": true,
+            "engines": [{"name": "volc3", "label": "豆包语音合成 3.0（Seed TTS 3.0）", "configured": true, "current": true}]},
+  "hosts": [{"name": "阿哲", "voice_id": "..."}, {"name": "小满", "voice_id": "..."}],
+  "music_dirs": ["F:/老移动硬盘/音乐", "D:/90大寿"],
+  "letters": {"every": 4, "auto_generate": true, "pending": 2},
+  "radio": {"speak_every": 1, "long_every": 3, "crossfade": 3.5, "duck_db": -15.0,
+            "emotion_tags": true, "mode": "shuffle", "letter_every": 4},
+  "volume": 70, "muted": false
+}
+```
+
+### `library_info`
+
+```json
+{"count": 251, "total_seconds": 65880,
+ "dirs": [{"path": "F:/老移动硬盘/音乐", "count": 248, "exists": true},
+          {"path": "D:/90大寿", "count": 3, "exists": true}]}
+```
+
+### 新增事件
+
+| `event` | `data` |
+|---|---|
+| `library_changed` | `library_info` |
+| `volume` | `{volume, muted}` |
+| `letters_changed` | `{letters:[...], pending}` |
+| `config` | 已有；`applied` 里会出现上述新键 |
+
+### `state` 快照新增字段
+
+`snapshot()` 增加 `volume`、`muted`。`hosts` 里每项加 `voice_id`（已有）。

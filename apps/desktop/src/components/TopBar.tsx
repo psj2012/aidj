@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { clamp } from '../lib/format';
 import type { ConnStatus, RadioConfig, SendFn } from '../types';
 
 interface TopBarProps {
@@ -7,8 +8,8 @@ interface TopBarProps {
   paused: boolean;
   config: RadioConfig;
   send: SendFn;
+  volume: number;
   muted: boolean;
-  onToggleMute: () => void;
   clock: string;
 }
 
@@ -25,8 +26,8 @@ export default function TopBar({
   paused,
   config,
   send,
+  volume,
   muted,
-  onToggleMute,
   clock,
 }: TopBarProps) {
   // 「少说话」= 引擎 quiet 预设（speak_every=0）。点击后先乐观显示，等 config 事件回来再对齐。
@@ -41,6 +42,42 @@ export default function TopBar({
   const toggleQuiet = () => {
     const next = quiet ? 'chatty' : 'quiet';
     if (send('set_preset', { name: next })) setPending(next);
+  };
+
+  // 音量滑块：拖动时本地显示，停手 150ms 后发 set_volume；引擎 volume 事件回来对齐。
+  const [volDraft, setVolDraft] = useState(volume);
+  const dirtyRef = useRef(false);
+  const timerRef = useRef<number | undefined>(undefined);
+  const latestRef = useRef(volume);
+  latestRef.current = volume;
+
+  useEffect(() => {
+    if (!dirtyRef.current) setVolDraft(volume);
+  }, [volume]);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  const shownVolume = clamp(Math.round(volDraft), 0, 100);
+
+  const changeVolume = (v: number) => {
+    const next = clamp(Math.round(v), 0, 100);
+    setVolDraft(next);
+    dirtyRef.current = true;
+    if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = undefined;
+      dirtyRef.current = false;
+      if (!send('set_volume', { volume: next })) setVolDraft(latestRef.current);
+    }, 150);
+  };
+
+  const toggleMute = () => {
+    send('mute', { mute: !muted });
   };
 
   const meta = STATUS_META[status];
@@ -74,13 +111,27 @@ export default function TopBar({
         <span className="chip-state">{quiet ? 'ON' : 'OFF'}</span>
       </button>
 
+      <label className="vol-wrap" title="音量（0-100，停手 150ms 后生效）">
+        <input
+          type="range"
+          className="vol-range"
+          min={0}
+          max={100}
+          step={1}
+          value={shownVolume}
+          onChange={(e) => changeVolume(Number(e.target.value))}
+          aria-label="音量"
+        />
+      </label>
+
       <button
         type="button"
         className={`chip${muted ? ' on' : ''}`}
-        onClick={onToggleMute}
-        title="音量（界面占位，引擎暂未提供音量命令；按 M 切换）"
+        onClick={toggleMute}
+        aria-pressed={muted}
+        title={muted ? '已静音（点击取消静音，M）' : '静音（M）'}
       >
-        {muted ? '🔇 已静音' : '🔊 70%'}
+        {muted ? '🔇 已静音' : `🔊 ${shownVolume}%`}
       </button>
 
       <span className="chip static clock" title="本地时间">

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { toast, requestAudition } from '../lib/toast';
+import { useEffect, useRef, useState } from 'react';
+import { playBase64Audio, stopAudio } from '../lib/audio';
+import { toast } from '../lib/toast';
 import {
   DEFAULT_HOST_VOICE,
   DEFAULT_PARTNER_VOICE,
@@ -7,11 +8,21 @@ import {
   voiceLabel,
   voiceName,
 } from '../lib/voices';
-import type { HostInfo, SendFn } from '../types';
+import type { HostInfo, RequestFn, SendFn } from '../types';
+
+const DEFAULT_AUDITION_TEXT = '你好，这里是夜航船，我是你的电台主持人。';
+
+interface AuditionAck {
+  voice_id: string;
+  mime: string;
+  audio_base64: string;
+  duration: number;
+}
 
 interface HostsPageProps {
   hosts: HostInfo[];
   send: SendFn;
+  request: RequestFn;
 }
 
 interface HostCardProps {
@@ -26,7 +37,10 @@ interface HostCardProps {
   onSentence: (v: string) => void;
   style: string;
   onStyle: (v: string) => void;
-  auditionLabel: string;
+  auditionKey: string;
+  playingKey: string | null;
+  auditioningKey: string | null;
+  onAudition: (key: string, voiceId: string, text: string) => void;
   note?: string;
 }
 
@@ -56,9 +70,14 @@ function HostCard({
   onSentence,
   style,
   onStyle,
-  auditionLabel,
+  auditionKey,
+  playingKey,
+  auditioningKey,
+  onAudition,
   note,
 }: HostCardProps) {
+  const playing = playingKey === auditionKey;
+  const auditioning = auditioningKey === auditionKey;
   return (
     <section className="card">
       <div className="host">
@@ -78,9 +97,10 @@ function HostCard({
             <button
               type="button"
               className="btn"
-              onClick={() => requestAudition(`${name} · ${voiceName(voice)} 3.0`)}
+              onClick={() => onAudition(auditionKey, voice, sentence)}
+              title={playing ? '停止试听' : `用「${voiceName(voice)} 3.0」合成这句话`}
             >
-              {auditionLabel}
+              {playing ? '停止' : auditioning ? '合成中…' : '试听'}
             </button>
           </div>
           {note ? <div className="host-note">{note}</div> : null}
@@ -107,8 +127,8 @@ function HostCard({
   );
 }
 
-export default function HostsPage({ hosts, send }: HostsPageProps) {
-  // 阿哲：以引擎 state.hosts[0].voice_id 为准；引擎 apply_config 只支持切换主主持
+export default function HostsPage({ hosts, send, request }: HostsPageProps) {
+  // 阿哲 = hosts[0]，小满 = hosts[1]；都以引擎 state.hosts[i].voice_id 为准
   const [azheVoice, setAzheVoice] = useState(DEFAULT_HOST_VOICE);
   const [manVoice, setManVoice] = useState(DEFAULT_PARTNER_VOICE);
 
@@ -117,8 +137,13 @@ export default function HostsPage({ hosts, send }: HostsPageProps) {
     if (v) setAzheVoice(v);
   }, [hosts]);
 
-  const [azheSentence, setAzheSentence] = useState('凌晨一点多，成都的雨刚停。接下来这首，别急着听懂它。');
-  const [manSentence, setManSentence] = useState('凌晨一点多，成都的雨刚停。接下来这首，别急着听懂它。');
+  useEffect(() => {
+    const v = hosts[1]?.voice_id;
+    if (v) setManVoice(v);
+  }, [hosts]);
+
+  const [azheSentence, setAzheSentence] = useState(DEFAULT_AUDITION_TEXT);
+  const [manSentence, setManSentence] = useState(DEFAULT_AUDITION_TEXT);
   const [azheStyle, setAzheStyle] = useState(
     '四十岁上下，男声偏低沉，语速慢。像老听众一样聊细节，不煽情，被搭档拆台也不急。',
   );
@@ -126,17 +151,56 @@ export default function HostsPage({ hosts, send }: HostsPageProps) {
     '二十七八岁，声音软但有主意。反应快，爱接话、打趣、替听众问问题，偶尔故意拆阿哲的台。',
   );
 
-  const changeAzheVoice = (id: string) => {
-    setAzheVoice(id);
-    if (send('set_config', { voice_id: id })) {
-      toast(`已切换阿哲的音色：${voiceLabel(id)}`);
+  // 试听状态：key = `host:0` / `host:1` / `voice:<voice_id>`；同一时间只播一段
+  const [playingKey, setPlayingKey] = useState<string | null>(null);
+  const [auditioningKey, setAuditioningKey] = useState<string | null>(null);
+  const playingRef = useRef<string | null>(null);
+  playingRef.current = playingKey;
+
+  useEffect(
+    () => () => {
+      stopAudio();
+    },
+    [],
+  );
+
+  const changeVoice = (hostIndex: 0 | 1, id: string) => {
+    if (hostIndex === 0) setAzheVoice(id);
+    else setManVoice(id);
+    // 引擎按主持人下标热更新音色（host 0=阿哲，host 1=小满）
+    if (send('set_config', { hosts: { [String(hostIndex)]: id } })) {
+      toast(`已切换${hostIndex === 0 ? '阿哲' : '小满'}的音色：${voiceLabel(id)}`);
     }
   };
 
-  const changeManVoice = (id: string) => {
-    setManVoice(id);
-    toast(`小满的音色只保存在本地：引擎暂只支持切换主主持（${voiceName(id)}）`, 'warn');
+  const audition = async (key: string, voiceId: string, sentence: string) => {
+    if (playingRef.current === key) {
+      stopAudio();
+      setPlayingKey(null);
+      return;
+    }
+    stopAudio();
+    setPlayingKey(null);
+    setAuditioningKey(key);
+    try {
+      const data = await request<AuditionAck>('audition', {
+        voice_id: voiceId,
+        text: (sentence || '').trim() || DEFAULT_AUDITION_TEXT,
+      });
+      if (!data || !data.audio_base64) throw new Error('引擎没有返回音频');
+      const ok = playBase64Audio(data.mime || 'audio/wav', data.audio_base64, () => {
+        if (playingRef.current === key) setPlayingKey(null);
+      });
+      if (!ok) throw new Error('无法播放返回的音频');
+      setPlayingKey(key);
+    } catch (e) {
+      toast(`试听失败：${e instanceof Error ? e.message : String(e)}`, 'warn');
+    } finally {
+      setAuditioningKey((k) => (k === key ? null : k));
+    }
   };
+
+  const librarySentence = azheSentence.trim() || DEFAULT_AUDITION_TEXT;
 
   return (
     <div className="page page-narrow">
@@ -147,13 +211,16 @@ export default function HostsPage({ hosts, send }: HostsPageProps) {
         badgeCls="accent"
         meta="100 Hz · 偏慢"
         voice={azheVoice}
-        onVoice={changeAzheVoice}
+        onVoice={(id) => changeVoice(0, id)}
         sentence={azheSentence}
         onSentence={setAzheSentence}
         style={azheStyle}
         onStyle={setAzheStyle}
-        auditionLabel="试听"
-        note="选新音色会立刻发给引擎；试听目前需要引擎支持，不会播放伪造的音频。"
+        auditionKey="host:0"
+        playingKey={playingKey}
+        auditioningKey={auditioningKey}
+        onAudition={audition}
+        note="选新音色会立刻热更新到引擎；试听走同一条 TTS 合成链路。"
       />
 
       <HostCard
@@ -162,13 +229,16 @@ export default function HostsPage({ hosts, send }: HostsPageProps) {
         badge="搭档"
         meta="234 Hz · 偏快"
         voice={manVoice}
-        onVoice={changeManVoice}
+        onVoice={(id) => changeVoice(1, id)}
         sentence={manSentence}
         onSentence={setManSentence}
         style={manStyle}
         onStyle={setManStyle}
-        auditionLabel="试听"
-        note="小满的音色与性格暂时只保存在本地，不发给引擎。"
+        auditionKey="host:1"
+        playingKey={playingKey}
+        auditioningKey={auditioningKey}
+        onAudition={audition}
+        note="小满的音色同样会立刻热更新到引擎（host 1）。"
       />
 
       <section className="card">
@@ -176,26 +246,31 @@ export default function HostsPage({ hosts, send }: HostsPageProps) {
           音色库 · 点一下即试听
           <span className="sec-note">9 个中文 3.0 音色</span>
         </h4>
-        {VOICES.map((v) => (
-          <div className="vrow" key={v.id}>
-            <button
-              type="button"
-              className="mini"
-              onClick={() => requestAudition(`${v.name} 3.0`)}
-              aria-label={`试听 ${v.name}`}
-              title="试听（占位）"
-            >
-              ▶
-            </button>
-            <span className="vname">{v.name}</span>
-            <span className="vdesc">· {v.desc}</span>
-            {v.id === azheVoice ? <span className="badge accent">阿哲在用</span> : null}
-            {v.id === manVoice ? <span className="badge partner">小满在用</span> : null}
-            <span className="vmeta">{v.meta ?? '—'}</span>
-          </div>
-        ))}
+        {VOICES.map((v) => {
+          const key = `voice:${v.id}`;
+          const playing = playingKey === key;
+          const auditioning = auditioningKey === key;
+          return (
+            <div className="vrow" key={v.id}>
+              <button
+                type="button"
+                className="mini"
+                onClick={() => audition(key, v.id, librarySentence)}
+                aria-label={playing ? `停止试听 ${v.name}` : `试听 ${v.name}`}
+                title={playing ? '停止试听' : auditioning ? '合成中…' : `试听（${v.name} 3.0）`}
+              >
+                {playing ? '■' : auditioning ? '…' : '▶'}
+              </button>
+              <span className="vname">{v.name}</span>
+              <span className="vdesc">· {v.desc}</span>
+              {v.id === azheVoice ? <span className="badge accent">阿哲在用</span> : null}
+              {v.id === manVoice ? <span className="badge partner">小满在用</span> : null}
+              <span className="vmeta">{v.meta ?? '—'}</span>
+            </div>
+          );
+        })}
         <div className="hint">
-          试听需要引擎支持：真实实现会用自己的句子走同一条合成链路（第二次点有缓存）。当前只弹提示，不播放任何假音频。
+          点 ▶ 用上面的试听句子让引擎用该音色合成一句话（真的走 TTS 出声，同一音色+句子引擎侧会缓存）。
         </div>
       </section>
     </div>

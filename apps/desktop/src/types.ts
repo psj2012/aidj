@@ -58,6 +58,60 @@ export interface Snapshot {
   queue?: QueueItem[];
   hosts?: HostInfo[];
   config?: Partial<RadioConfig>;
+  volume?: number;
+  muted?: boolean;
+}
+
+/* --------------------------- M2 控制面扩展类型 --------------------------- */
+
+/** library_info：库级统计 + 目录列表 */
+export interface LibraryDir {
+  path: string;
+  count: number;
+  exists: boolean;
+}
+
+export interface LibraryInfo {
+  count: number;
+  total_seconds: number;
+  dirs: LibraryDir[];
+}
+
+/** letters_list / letters_generate / letters_changed 里的单封来信 */
+export interface Letter {
+  id: string;
+  sender: string;
+  city: string;
+  song?: string;
+  text: string;
+  created?: string | number;
+  used: boolean;
+}
+
+/** get_config → config_summary.tts.engines 里的一项 */
+export interface TtsEngineInfo {
+  name: string;
+  label: string;
+  configured: boolean;
+  current: boolean;
+}
+
+/** get_config 的 ack data */
+export interface ConfigSummary {
+  llm: { model: string; base_url: string; key_set: boolean };
+  tts: {
+    engine: string;
+    label: string;
+    voice_id: string;
+    key_set: boolean;
+    engines: TtsEngineInfo[];
+  };
+  hosts: { name: string; voice_id: string }[];
+  music_dirs: string[];
+  letters: { every: number; auto_generate: boolean; pending: number };
+  radio: Partial<RadioConfig>;
+  volume: number;
+  muted: boolean;
 }
 
 export const SAMPLE_RATE = 44100;
@@ -73,3 +127,6 @@ export const DEFAULT_CONFIG: RadioConfig = {
 };
 
 export type SendFn = (cmd: string, payload?: Record<string, unknown>) => boolean;
+
+/** 发命令并等对应 cmd 的 ack；ok:false 时 reject */
+export type RequestFn = <T = any>(cmd: string, payload?: Record<string, unknown>) => Promise<T>;

@@ -77,6 +77,7 @@ class Config:
     radio: RadioConfig = dataclasses.field(default_factory=RadioConfig)
     letters: LettersConfig = dataclasses.field(default_factory=LettersConfig)
     raw: dict = dataclasses.field(default_factory=dict)   # 原始 TOML（给 tts 供应商凭据用）
+    path: str = ""                                        # config.toml 路径（settings.json 放同目录）
 
 
 def _deep_merge(base: dict, extra: dict) -> dict:
@@ -124,4 +125,81 @@ def load(path: str | Path | None = None) -> Config:
     cfg.radio.music_dirs = [_abs(d) for d in (cfg.radio.music_dirs or [])]
     if cfg.letters.path:
         cfg.letters.path = _abs(cfg.letters.path)
+    cfg.path = str(p)
+    _apply_overrides(cfg, root)
     return cfg
+
+
+# ---------------- 运行期设置持久化（settings.json） ----------------
+# 桌面端改的滑块/音色等不写回 config.toml，而是合并到同目录的 settings.json（已 gitignore），
+# 下次 load() 时叠加在 config.toml + secrets.toml 之上。
+
+OVERRIDE_SECTIONS = ("radio", "letters")
+
+
+def overrides_file(cfg_or_path: Config | str | Path) -> Path:
+    if isinstance(cfg_or_path, Config):
+        base = Path(cfg_or_path.path).parent if cfg_or_path.path else Path(__file__).resolve().parent.parent
+    else:
+        base = Path(cfg_or_path).parent
+    return base / "settings.json"
+
+
+def load_overrides(cfg: Config) -> dict:
+    fp = overrides_file(cfg)
+    if not fp.is_file():
+        return {}
+    try:
+        import json
+        data = json.loads(fp.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_overrides(cfg: Config, patch: dict) -> dict:
+    """把 patch 合并进 settings.json 并返回合并结果。patch: {radio:{...}, letters:{...}, tts:{engine:..}, host_voices:{"0":"..."}}"""
+    import json
+    cur = load_overrides(cfg)
+    for sec, vals in (patch or {}).items():
+        if isinstance(vals, dict):
+            cur.setdefault(sec, {})
+            if isinstance(cur[sec], dict):
+                cur[sec].update(vals)
+            else:
+                cur[sec] = dict(vals)
+        else:
+            cur[sec] = vals
+    fp = overrides_file(cfg)
+    try:
+        fp.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    return cur
+
+
+def _apply_overrides(cfg: Config, root: Path) -> None:
+    fp = root / "settings.json"
+    if not fp.is_file():
+        return
+    try:
+        import json
+        ov = json.loads(fp.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if not isinstance(ov, dict):
+        return
+    for sec, obj in (("radio", cfg.radio), ("letters", cfg.letters)):
+        for k, v in (ov.get(sec) or {}).items():
+            if hasattr(obj, k):
+                setattr(obj, k, v)
+    eng = (ov.get("tts") or {}).get("engine")
+    if eng:
+        cfg.tts.engine = str(eng)
+    for i, voice in (ov.get("host_voices") or {}).items():
+        try:
+            idx = int(i)
+        except (TypeError, ValueError):
+            continue
+        if 0 <= idx < len(cfg.persona.hosts) and voice:
+            cfg.persona.hosts[idx]["voice_id"] = voice

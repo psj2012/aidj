@@ -20,11 +20,3 @@ export function onToast(cb: (item: ToastItem) => void): () => void {
   window.addEventListener(TOAST_EVENT, handler);
   return () => window.removeEventListener(TOAST_EVENT, handler);
 }
-
-// 试听是占位：不伪造音频，只提示需要引擎支持。
-export function requestAudition(target: string): void {
-  window.dispatchEvent(
-    new CustomEvent('aidj:audition', { detail: { target } }),
-  );
-  toast(`试听需要引擎支持（${target}）`);
-}

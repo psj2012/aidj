@@ -98,6 +98,26 @@ python -m aidj letters --clear          # 清掉播过的
 信箱就是一个 `letters.jsonl`，一行一封，记事本也能改。电台开着时如果信箱空了，
 会自己写新的（`[letters] auto_generate`），所以可以一直放下去。
 
+## 路线图 Roadmap
+
+**已完成**
+
+- 引擎：曲库扫描、双主持对谈、豆包 3.0 TTS、情感标签、听众来信点歌
+- 本地 WebSocket 控制面 + Tauri 2 桌面壳（电台 / 曲库 / 来信 / 主持人 / 设置五页）
+
+**进行中**
+
+- M2：主持人音色切换（已可用）、音色试听、设置持久化、曲库/来信/设置页真实数据、音量控制
+
+**计划**
+
+- M3：托盘常驻、PyInstaller sidecar、NSIS 安装包
+- M4 / P1：录音导出、QuickCart 音效垫片、节目单、更多 mixer 参数、汽水音乐伴播
+- 更多 TTS 引擎（含本地显卡部署：CosyVoice2 / IndexTTS2 / GPT-SoVITS / Fish Speech）
+
+完整路线、里程碑与版本对应见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+问题与想法请开 [Issue](https://github.com/psj2012/aidj/issues)。
+
 ## 2. 配置（`config.toml`）
 
 | 段 | 关键项 | 说明 |

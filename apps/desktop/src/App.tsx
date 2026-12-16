@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ErrorBar, Toasts } from './components/Feedback';
 import Nav, { type PageKey } from './components/Nav';
 import TopBar from './components/TopBar';
@@ -85,7 +85,6 @@ export default function App() {
   const rt = useRadioSocket(params);
 
   const [page, setPage] = useState<PageKey>('radio');
-  const [muted, setMuted] = useState(false);
   const [clock, setClock] = useState(() => fmtClock(new Date()));
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readThemeMode());
 
@@ -99,7 +98,7 @@ export default function App() {
     return applyThemeMode(themeMode);
   }, [themeMode]);
 
-  const { send } = rt;
+  const { send, request, muted, letters } = rt;
 
   // 键盘快捷键（DESIGN §7）：空格 播放/暂停 · N 下一首 · S 跳过这段话 · M 静音 · L 念一封来信
   useEffect(() => {
@@ -129,20 +128,28 @@ export default function App() {
           send('skip_talk');
           break;
         case 'm':
-          setMuted((m) => !m);
+          send('mute', { mute: !muted });
           break;
-        case 'l':
-          toast('「念一封来信」需要引擎支持');
+        case 'l': {
+          const next = letters.find((l) => !l.used) ?? letters[0];
+          if (!next) {
+            toast('信箱里还没有来信，先去「来信」页生成几封', 'warn');
+            break;
+          }
+          request('letters_play', { id: next.id })
+            .then(() => toast('已排到下一首'))
+            .catch((err: unknown) => {
+              toast(`念信失败：${err instanceof Error ? err.message : String(err)}`, 'warn');
+            });
           break;
+        }
         default:
           break;
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [send]);
-
-  const onToggleMute = useCallback(() => setMuted((m) => !m), []);
+  }, [send, request, muted, letters]);
 
   return (
     <div className="app">
@@ -152,8 +159,8 @@ export default function App() {
         paused={rt.paused}
         config={rt.config}
         send={rt.send}
-        muted={muted}
-        onToggleMute={onToggleMute}
+        volume={rt.volume}
+        muted={rt.muted}
         clock={clock}
       />
       <ErrorBar err={rt.engineError} onClose={rt.clearEngineError} />
@@ -162,13 +169,18 @@ export default function App() {
         <Nav page={page} onNavigate={setPage} />
         <main className="main">
           {page === 'radio' ? <RadioPage rt={rt} /> : null}
-          {page === 'hosts' ? <HostsPage hosts={rt.hosts} send={rt.send} /> : null}
-          {page === 'letters' ? <LettersPage /> : null}
-          {page === 'library' ? <LibraryPage /> : null}
+          {page === 'hosts' ? <HostsPage hosts={rt.hosts} send={rt.send} request={rt.request} /> : null}
+          {page === 'letters' ? (
+            <LettersPage request={rt.request} lettersVersion={rt.lettersVersion} />
+          ) : null}
+          {page === 'library' ? (
+            <LibraryPage request={rt.request} libraryVersion={rt.libraryVersion} />
+          ) : null}
           {page === 'settings' ? (
             <SettingsPage
               config={rt.config}
               send={rt.send}
+              request={rt.request}
               connected={rt.status === 'connected'}
               statusDetail={rt.statusDetail}
               wsUrl={params.ws}

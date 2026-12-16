@@ -4,9 +4,12 @@ import {
   type ConnStatus,
   type DialogLine,
   type HostInfo,
+  type Letter,
+  type LibraryInfo,
   type ProgressInfo,
   type QueueItem,
   type RadioConfig,
+  type RequestFn,
   type SendFn,
   type Snapshot,
   type TrackInfo,
@@ -46,10 +49,25 @@ export interface RadioSocket {
   engineError: EngineError | null;
   clearEngineError: () => void;
   send: SendFn;
+  /** 发命令并等对应 cmd 的 ack（ok:false / 超时 / 断线都会 reject） */
+  request: RequestFn;
+  volume: number;
+  muted: boolean;
+  /** 最近一次 library_changed / library_info 的结果（可能为 null） */
+  library: LibraryInfo | null;
+  /** 每次 library_changed +1，页面可用作刷新依赖 */
+  libraryVersion: number;
+  /** 最近一次 letters_changed 推来的列表 */
+  letters: Letter[];
+  lettersPending: number;
+  /** 每次 letters_changed +1 */
+  lettersVersion: number;
 }
 
 const MAX_LINES = 50;
 const MAX_QUEUE = 5;
+const REQUEST_TIMEOUT_MS = 20000;
+const DEFAULT_VOLUME = 70;
 
 function num(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -57,6 +75,12 @@ function num(v: unknown, fallback: number): number {
 
 function str(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
+}
+
+interface PendingAck {
+  resolve: (value: unknown) => void;
+  reject: (err: Error) => void;
+  timer: number;
 }
 
 export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
@@ -71,12 +95,33 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
   const [config, setConfig] = useState<RadioConfig>(DEFAULT_CONFIG);
   const [hosts, setHosts] = useState<HostInfo[]>([]);
   const [engineError, setEngineError] = useState<EngineError | null>(null);
+  const [volume, setVolume] = useState(DEFAULT_VOLUME);
+  const [muted, setMuted] = useState(false);
+  const [library, setLibraryState] = useState<LibraryInfo | null>(null);
+  const [libraryVersion, setLibraryVersion] = useState(0);
+  const [letters, setLetters] = useState<Letter[]>([]);
+  const [lettersPending, setLettersPending] = useState(0);
+  const [lettersVersion, setLettersVersion] = useState(0);
 
   const wsRef = useRef<WebSocket | null>(null);
   const authedRef = useRef(false);
   const lineSeq = useRef(0);
+  // 按 cmd 建的 FIFO 队列：并发同 cmd 的 ack 按顺序配对
+  const pendingRef = useRef<Map<string, PendingAck[]>>(new Map());
 
   const clearEngineError = useCallback(() => setEngineError(null), []);
+
+  const settleAllPending = useCallback((reason: string) => {
+    const map = pendingRef.current;
+    if (map.size === 0) return;
+    for (const list of map.values()) {
+      for (const p of list) {
+        window.clearTimeout(p.timer);
+        p.reject(new Error(reason));
+      }
+    }
+    map.clear();
+  }, []);
 
   const send = useCallback<SendFn>((cmd, payload = {}) => {
     const sock = wsRef.current;
@@ -92,6 +137,47 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
       return false;
     }
   }, []);
+
+  const request = useCallback(
+    <T = any,>(cmd: string, payload: Record<string, unknown> = {}): Promise<T> => {
+      const sock = wsRef.current;
+      if (!sock || sock.readyState !== WebSocket.OPEN || !authedRef.current) {
+        return Promise.reject(new Error('还没连上引擎'));
+      }
+      return new Promise<T>((resolve, reject) => {
+        const entry: PendingAck = {
+          resolve: resolve as (value: unknown) => void,
+          reject,
+          timer: 0,
+        };
+        const dropEntry = () => {
+          const list = pendingRef.current.get(cmd);
+          if (!list) return;
+          const i = list.indexOf(entry);
+          if (i >= 0) list.splice(i, 1);
+          if (list.length === 0) pendingRef.current.delete(cmd);
+        };
+        entry.timer = window.setTimeout(() => {
+          dropEntry();
+          reject(new Error(`「${cmd}」等待回执超时（${REQUEST_TIMEOUT_MS / 1000} 秒）`));
+        }, REQUEST_TIMEOUT_MS);
+        const list = pendingRef.current.get(cmd);
+        if (list) list.push(entry);
+        else pendingRef.current.set(cmd, [entry]);
+        try {
+          sock.send(JSON.stringify({ type: 'cmd', cmd, payload }));
+        } catch {
+          window.clearTimeout(entry.timer);
+          dropEntry();
+          reject(new Error('发送失败：连接已断开'));
+        }
+      });
+    },
+    [],
+  );
+
+  // 连接参数变化 / 卸载时，把所有等回执的 Promise 拒掉，避免永远挂起。
+  useEffect(() => () => settleAllPending('连接已断开'), [ws, token, settleAllPending]);
 
   useEffect(() => {
     let disposed = false;
@@ -116,12 +202,36 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
       });
     };
 
+    const applyVolume = (d: { volume?: unknown; muted?: unknown }) => {
+      if (typeof d.volume === 'number' && Number.isFinite(d.volume)) setVolume(d.volume);
+      if (typeof d.muted === 'boolean') setMuted(d.muted);
+    };
+
+    const applyLetters = (d: Record<string, unknown>) => {
+      const list = Array.isArray(d.letters) ? (d.letters as Letter[]) : [];
+      setLetters(list);
+      setLettersPending(num(d.pending, list.filter((l) => !l.used).length));
+      setLettersVersion((v) => v + 1);
+    };
+
+    const applyLibrary = (d: Record<string, unknown>) => {
+      if (typeof d.count === 'number' || Array.isArray(d.dirs)) {
+        setLibraryState({
+          count: num(d.count, 0),
+          total_seconds: num(d.total_seconds, 0),
+          dirs: Array.isArray(d.dirs) ? (d.dirs as LibraryInfo['dirs']) : [],
+        });
+      }
+      setLibraryVersion((v) => v + 1);
+    };
+
     const applySnapshot = (snap: Snapshot) => {
       if (typeof snap.paused === 'boolean') setPaused(snap.paused);
       if (typeof snap.running === 'boolean') setRunning(snap.running);
       if (snap.config) applyConfig(snap.config);
       if (Array.isArray(snap.hosts) && snap.hosts.length > 0) setHosts(snap.hosts);
       if (Array.isArray(snap.queue)) setQueue(snap.queue.slice(0, MAX_QUEUE));
+      if (typeof snap.volume === 'number' || typeof snap.muted === 'boolean') applyVolume(snap);
       if (snap.track && snap.track.title) {
         const t = snap.track;
         setTrack((prev) => ({
@@ -185,6 +295,18 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
         }
         case 'config': {
           applyConfig(d.applied as Partial<RadioConfig> | undefined);
+          break;
+        }
+        case 'volume': {
+          applyVolume(d);
+          break;
+        }
+        case 'library_changed': {
+          applyLibrary(d);
+          break;
+        }
+        case 'letters_changed': {
+          applyLetters(d);
           break;
         }
         case 'paused':
@@ -278,8 +400,17 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
             break;
           }
           case 'ack': {
-            if (msg.ok === false) {
-              toast(`命令 ${str(msg.cmd, '?')} 失败：${str(msg.error, '未知错误')}`, 'warn');
+            const cmd = str(msg.cmd);
+            const list = pendingRef.current.get(cmd);
+            const entry = list?.shift();
+            if (list && list.length === 0) pendingRef.current.delete(cmd);
+            if (entry) {
+              window.clearTimeout(entry.timer);
+              if (msg.ok === false) entry.reject(new Error(str(msg.error, '未知错误')));
+              else entry.resolve(msg.data);
+            } else if (msg.ok === false) {
+              // 没有对应的 request() 等待者（例如 fire-and-forget 的 send），沿用全局提示
+              toast(`命令 ${cmd || '?'} 失败：${str(msg.error, '未知错误')}`, 'warn');
             }
             break;
           }
@@ -299,8 +430,10 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
 
       sock.onclose = () => {
         if (disposed) return;
+        const wasAuthed = authedRef.current;
         authedRef.current = false;
         wsRef.current = null;
+        if (wasAuthed) settleAllPending('连接已断开');
         if (authFailed) return; // 鉴权失败不重试，避免死循环
         scheduleReconnect();
       };
@@ -315,6 +448,7 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
     return () => {
       disposed = true;
       authedRef.current = false;
+      settleAllPending('连接已断开');
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       const s = wsRef.current ?? sock;
       wsRef.current = null;
@@ -326,7 +460,7 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
         }
       }
     };
-  }, [ws, token]);
+  }, [ws, token, settleAllPending]);
 
   return {
     status,
@@ -342,5 +476,13 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
     engineError,
     clearEngineError,
     send,
+    request,
+    volume,
+    muted,
+    library,
+    libraryVersion,
+    letters,
+    lettersPending,
+    lettersVersion,
   };
 }

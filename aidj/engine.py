@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import datetime
+import os
 import threading
 import time
 
@@ -61,6 +62,13 @@ class Radio:
         self._line_queue: list[tuple[int, str, str]] = []
         self._last_progress_emit = 0
         self.running = False
+
+        # ---- M2：音量 / 插队来信 / 准备代际 ----
+        self._prep_gen = 0
+        self._queued_letter = None
+        self.volume = 70              # 0..100
+        self.master_gain = 0.70
+        self.muted = False
 
     # ---------- 选歌与准备 ----------
 
@@ -129,9 +137,11 @@ class Radio:
 
     def _pick_next(self, index: int):
         """到来信的轮次就抽一封；有点歌就放那首，匹配不到就照常随机。"""
-        letter = None
+        letter = getattr(self, "_queued_letter", None)
+        if letter is not None:
+            self._queued_letter = None
         cfg_l = self.cfg.letters
-        if self.box is not None and index > 0 and cfg_l.every and index % cfg_l.every == 0:
+        if letter is None and self.box is not None and index > 0 and cfg_l.every and index % cfg_l.every == 0:
             letter = self.box.take()
             if letter is None and cfg_l.auto_generate:
                 try:
@@ -199,18 +209,25 @@ class Radio:
                 return
             self._preparing = True
         index = self.track_count
+        gen = self._prep_gen
 
         def worker() -> None:
             try:
                 letter, track = self._pick_next(index)
                 item = self._prepare(track, index, letter)
                 with self.lock:
-                    self.nxt = item
+                    if gen == self._prep_gen:      # 期间被 queue_letter 作废的就不写了
+                        self.nxt = item
             except Exception as exc:
                 print(f"[电台] 准备下一首失败：{type(exc).__name__}: {exc}")
+                try:
+                    self.emit("error", where="prepare", message=f"{type(exc).__name__}: {exc}")
+                except Exception:
+                    pass
             finally:
                 with self.lock:
-                    self._preparing = False
+                    if gen == self._prep_gen:
+                        self._preparing = False
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -313,8 +330,8 @@ class Radio:
     def skip_next(self) -> None:
         self._next_req = True
 
-    def apply_config(self, patch: dict) -> dict:
-        """热更新：不重启，下一段口播/下一首就生效。"""
+    def apply_config(self, patch: dict, persist: bool = True) -> dict:
+        """热更新：不重启，下一段口播/下一首就生效；默认落盘到 settings.json。"""
         r = self.cfg.radio
         applied = {}
         for k in ("speak_every", "long_every", "crossfade", "duck_db", "music_gain", "voice_gain",
@@ -326,16 +343,63 @@ class Radio:
             self.mix.duck_level = float(10 ** (float(r.duck_db) / 20.0))
         if "mode" in applied:
             self.seq.mode = r.mode
+        if "hosts" in patch and isinstance(patch["hosts"], dict):
+            changed = {}
+            for i, voice in patch["hosts"].items():
+                try:
+                    idx = int(i)
+                except (TypeError, ValueError):
+                    continue
+                if 0 <= idx < len(self.hosts) and voice:
+                    self.hosts[idx]["voice_id"] = voice
+                    if idx < len(self.cfg.persona.hosts):
+                        self.cfg.persona.hosts[idx]["voice_id"] = voice
+                    changed[str(idx)] = voice
+            if changed:
+                applied["hosts"] = changed
         if "voice_id" in patch and self.hosts:
             self.hosts[0]["voice_id"] = patch["voice_id"]
+            if self.cfg.persona.hosts:
+                self.cfg.persona.hosts[0]["voice_id"] = patch["voice_id"]
             applied["voice_id"] = patch["voice_id"]
         if "letter_every" in patch:
             self.cfg.letters.every = int(patch["letter_every"])
             applied["letter_every"] = patch["letter_every"]
+        if "tts_engine" in patch:
+            from .tts_providers import build_engine
+            name = str(patch["tts_engine"])
+            self.tts = build_engine(name, self.cfg)     # 缺 key/未知引擎会抛异常 → ack ok:false
+            self.cfg.tts.engine = name
+            applied["tts_engine"] = name
         if hasattr(self.writer, "use_tags"):
             self.writer.use_tags = bool(r.emotion_tags) and bool(getattr(self.tts, "supports_tags", False))
+        if persist and applied:
+            try:
+                self._persist(applied)
+            except Exception as exc:
+                print(f"[配置] 落盘失败（不影响本次生效）：{type(exc).__name__}: {exc}")
         self.emit("config", applied=applied)
         return applied
+
+    def _persist(self, applied: dict) -> None:
+        """把热更新过的项合并进 settings.json（下次启动自动应用）。"""
+        from . import config as config_mod
+        patch: dict = {"radio": {}, "letters": {}, "tts": {}, "host_voices": {}}
+        for k in ("speak_every", "long_every", "crossfade", "duck_db", "music_gain", "voice_gain",
+                  "talk_offset", "emotion_tags", "mode", "track_loudness_db"):
+            if k in applied:
+                patch["radio"][k] = applied[k]
+        if "letter_every" in applied:
+            patch["letters"]["every"] = applied["letter_every"]
+        if "tts_engine" in applied:
+            patch["tts"]["engine"] = applied["tts_engine"]
+        if "hosts" in applied:
+            patch["host_voices"].update(applied["hosts"])
+        if "voice_id" in applied:
+            patch["host_voices"]["0"] = applied["voice_id"]
+        if not any(patch.values()):
+            return
+        config_mod.save_overrides(self.cfg, patch)
 
     def apply_preset(self, name: str) -> dict:
         """chatty=热闹（默认） quiet=少说话（只留开场/整点）"""
@@ -351,11 +415,74 @@ class Radio:
             "start": self.cur_start, "length": self.cur_len,
             "queue": self.queue_snapshot(),
             "hosts": [{"name": h.get("name"), "voice_id": h.get("voice_id", "")} for h in self.hosts],
+            "volume": self.volume, "muted": self.muted,
             "config": {"speak_every": self.cfg.radio.speak_every, "long_every": self.cfg.radio.long_every,
                        "crossfade": self.cfg.radio.crossfade, "duck_db": self.cfg.radio.duck_db,
                        "emotion_tags": self.cfg.radio.emotion_tags, "mode": self.cfg.radio.mode,
                        "letter_every": self.cfg.letters.every},
         }
+
+    # ---------- 音量 / 插队来信 / 曲库（M2） ----------
+
+    def set_volume(self, volume) -> dict:
+        try:
+            v = int(round(float(volume)))
+        except (TypeError, ValueError):
+            raise ValueError("volume 必须是 0-100 的数字")
+        self.volume = max(0, min(100, v))
+        self.master_gain = self.volume / 100.0
+        self.emit("volume", volume=self.volume, muted=self.muted)
+        return {"volume": self.volume, "muted": self.muted}
+
+    def set_muted(self, mute) -> dict:
+        self.muted = bool(mute)
+        self.emit("volume", volume=self.volume, muted=self.muted)
+        return {"volume": self.volume, "muted": self.muted}
+
+    def queue_letter(self, letter) -> None:
+        """把一封来信插队：作废已备好的下一首，立刻按这封信重新准备并切过去。"""
+        self._queued_letter = letter
+        with self.lock:
+            self._prep_gen += 1
+            self.nxt = None
+            self._preparing = False
+        self._start_prepare()
+        self.skip_next()
+
+    def _dirs(self) -> list[str]:
+        out: list[str] = []
+        for d in ([self.cfg.radio.music_dir] if self.cfg.radio.music_dir else []) + list(self.cfg.radio.music_dirs or []):
+            if d and d not in out:
+                out.append(d)
+        return out
+
+    def library_info(self) -> dict:
+        dirs = []
+        norm = [(os.path.normcase(os.path.abspath(t.path))) for t in self.all_tracks]
+        for d in self._dirs():
+            key = os.path.normcase(os.path.abspath(d)).rstrip("\\/")
+            cnt = sum(1 for p in norm if p.startswith(key))
+            dirs.append({"path": d, "count": cnt, "exists": os.path.isdir(d)})
+        return {"count": len(self.all_tracks),
+                "total_seconds": round(sum(float(t.duration or 0) for t in self.all_tracks), 1),
+                "dirs": dirs}
+
+    def rescan(self) -> dict:
+        from .library import scan_many
+        tracks = scan_many(self._dirs(), on_progress=lambda i, n: None)
+        if tracks:
+            with self.lock:
+                self.all_tracks = tracks
+                self.seq.tracks = list(tracks)
+                self.seq._order = list(range(len(tracks)))
+                if self.seq.mode == "order":
+                    self.seq._order.sort(key=lambda i: (tracks[i].album, tracks[i].path))
+                else:
+                    self.seq.rng.shuffle(self.seq._order)
+                self.seq._pos = 0
+        info = self.library_info()
+        self.emit("library_changed", **info)
+        return info
 
     # ---------- 主循环 ----------
 
@@ -441,6 +568,9 @@ class Radio:
                 self._start_prepare()
 
             block = self.mix.render(pos, BLOCK)
+            g = 0.0 if self.muted else self.master_gain
+            if g != 1.0:
+                block = block * g
             sink(block)
             pos += BLOCK
             self._pos = pos
