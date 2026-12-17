@@ -4,7 +4,7 @@
 //! 1. spawn 引擎进程（开发态 `python -u -m aidj serve`，打包后是 sidecar exe）
 //! 2. 读 stdout，遇到 `READY {"port":..,"token":..}` 就 emit("engine-ready", ..)
 //! 3. 前端收到事件后连 ws://127.0.0.1:{port} 并先发 auth
-//! 4. 托盘常驻：关窗只是隐藏；托盘菜单 播放/暂停 · 下一首 · 跳过这段话 · 显示主窗 · 退出
+//! 4. 托盘常驻：托盘菜单 播放/暂停 · 下一首 · 跳过这段话 · 显示主窗 · 退出；点 X = 退出
 //! 5. 引擎看门狗：子进程意外退出 → 发 engine-restarting 并自动拉起
 
 use std::io::BufReader;
@@ -59,28 +59,48 @@ fn engine_candidates(app: &tauri::AppHandle) -> Vec<(String, Vec<String>, Option
     }
 
     // 2) 打包形态一：可执行文件同目录下的 aidj-engine.exe（安装包 / 绿色版）
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let sidecar = dir.join("aidj-engine.exe");
-            if sidecar.exists() {
-                out.push((sidecar.to_string_lossy().to_string(), vec![], Some(
-                    dir.to_string_lossy().to_string(),
-                )));
+    //    注意：开发态 cargo build 会把 bundle.resources 里的 sidecar 复制到 target/debug，
+    //    如果优先用它，开发模式就会跑起来一个没有 secrets.toml 的旧 exe。所以在仓库里
+    //    （能向上找到 aidj/engine.py）一律跳过 sidecar，走下面的 python 候选。
+    let repo = repo_root();
+    // 是不是"在仓库里跑开发二进制"：exe 自身向上能找到 aidj/engine.py（即 target/debug/aidj-desktop.exe）。
+    // 安装版的 exe 不在仓库里，照常优先用 sidecar。
+    let exe_in_repo = std::env::current_exe()
+        .ok()
+        .map(|e| {
+            let mut d = e.parent().map(|p| p.to_path_buf());
+            while let Some(p) = d {
+                if p.join("aidj").join("engine.py").exists() {
+                    return true;
+                }
+                d = p.parent().map(|x| x.to_path_buf());
+            }
+            false
+        })
+        .unwrap_or(false);
+    if !exe_in_repo {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                let sidecar = dir.join("aidj-engine.exe");
+                if sidecar.exists() {
+                    out.push((sidecar.to_string_lossy().to_string(), vec![], Some(
+                        dir.to_string_lossy().to_string(),
+                    )));
+                }
             }
         }
-    }
-    // 2b) 打包形态二：Tauri 资源目录（bundle.resources 放进去的 sidecar）
-    if let Ok(res) = app.path().resource_dir() {
-        for cand in [res.join("aidj-engine.exe"), res.join("binaries").join("aidj-engine.exe")] {
-            if cand.exists() {
-                let cwd = cand.parent().map(|p| p.to_string_lossy().to_string());
-                out.push((cand.to_string_lossy().to_string(), vec![], cwd));
+        // 2b) 打包形态二：Tauri 资源目录（bundle.resources 放进去的 sidecar）
+        if let Ok(res) = app.path().resource_dir() {
+            for cand in [res.join("aidj-engine.exe"), res.join("binaries").join("aidj-engine.exe")] {
+                if cand.exists() {
+                    let cwd = cand.parent().map(|p| p.to_string_lossy().to_string());
+                    out.push((cand.to_string_lossy().to_string(), vec![], cwd));
+                }
             }
         }
     }
 
     // 3) 开发形态：python 解释器候选
-    let repo = repo_root();
     let serve_args = || vec!["-u".to_string(), "-m".into(), "aidj".into(), "serve".into()];
     if let Ok(p) = std::env::var("AIDJ_PYTHON") {
         out.push((p, serve_args(), repo.clone()));
@@ -119,7 +139,10 @@ fn spawn_engine(app: &tauri::AppHandle) {
             .stdin(Stdio::null())
             // 引擎输出统一走 UTF-8，不然 GBK 字节会让下面的读取线程解码失败
             .env("PYTHONUTF8", "1")
-            .env("PYTHONIOENCODING", "utf-8");
+            .env("PYTHONIOENCODING", "utf-8")
+            // 引擎会盯着这个 pid：桌面壳不管以什么方式退出（崩溃/被任务管理器杀），
+            // 引擎都自行退出，避免"没界面没图标但音乐还在响"的孤儿进程
+            .env("AIDJ_PARENT_PID", std::process::id().to_string());
         if let Some(c) = cwd {
             cmd.current_dir(c);
         }
@@ -348,6 +371,9 @@ fn quit(app: tauri::AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app);
+        }))
         .manage(EngineChild(Mutex::new(None)))
         .manage(ReadyInfo(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
@@ -364,10 +390,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| match event {
-            // 关窗 = 最小化到托盘（真正退出走托盘菜单或 quit 命令）
-            tauri::WindowEvent::CloseRequested { api, .. } => {
-                api.prevent_close();
-                let _ = window.hide();
+            // 点 X = 真正退出（停掉引擎、停止播放）。之前是"隐藏到托盘"，
+            // 但 Win11 新托盘图标默认收在溢出区里，用户会以为程序没了而音乐还在放。
+            // 托盘仍常驻：最小化不退出，托盘左键恢复主窗，右键菜单「退出」。
+            tauri::WindowEvent::CloseRequested { .. } => {
+                quit_app(window.app_handle());
             }
             tauri::WindowEvent::Destroyed => {
                 if let Some(state) = window.try_state::<EngineChild>() {

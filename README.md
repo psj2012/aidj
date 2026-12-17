@@ -217,7 +217,7 @@ cd apps/desktop && npm run tauri build   # ② NSIS 安装包 → apps/desktop/s
 
 - 安装包是**当前用户安装**（无需管理员），包含桌面壳 + `aidj-engine.exe` sidecar + `config.toml`
 - `secrets.toml`（API key）不打进安装包：装好后把它放到安装目录（与 `config.toml` 同目录）或 `%APPDATA%\aidj\`
-- 桌面端行为：**关窗 = 最小化到托盘**；托盘左键恢复主窗，右键菜单「播放/暂停 · 跳过这段话 · 下一首 · 显示主窗口 · 退出 AIDJ」；引擎子进程意外退出会被看门狗自动拉起并重连
+- 桌面端行为：**点 X = 退出并停止播放**（引擎随之退出）；最小化不退出，托盘左键恢复主窗，右键菜单「播放/暂停 · 跳过这段话 · 下一首 · 显示主窗口 · 退出 AIDJ」；引擎子进程意外退出会被看门狗自动拉起并重连；单实例（已在运行时再打开只会把旧窗口叫到前面）；引擎带父进程看护（桌面壳崩溃/被强杀时引擎 2 秒内自行退出，不留孤儿进程）
 - 首次启动没 key 会弹「首次配置」窗（LLM Base URL / API Key / 模型 / 豆包 3.0 Key）→ `save_secrets` 写入 `secrets.toml` 并热重建 LLM/TTS
 - 设置页可改节目名 / 城市（`persona.show/city`）、切换已配置的 TTS 引擎；本地 GPU 引擎见 `config.toml` 里 `[tts.local_gpu]` 的注释（OpenAI 兼容 `/v1/audio/speech`）
 - 电台页有「导出节目」（`export_show` 离线渲染 N 首到 `out/exports/*.mp3`）与「台标 / 报时」按钮（QuickCart：`quick_cart {ident|hour|thanks}`，文案可在 `config.toml` 的 `[carts]` 自定义）

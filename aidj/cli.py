@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -170,8 +171,44 @@ def cmd_voice_samples(args) -> None:
         print(f"  {p}  ({mono.size / TARGET_SR:.1f}s)")
 
 
+def _watch_parent_pid() -> None:
+    """桌面壳通过 AIDJ_PARENT_PID 告诉引擎自己的 pid。壳一旦退出（正常/崩溃/被杀），
+    引擎在 2 秒内自行退出，避免孤儿进程"没界面没图标但音乐还在响"。"""
+    pid_s = os.environ.get("AIDJ_PARENT_PID")
+    if not pid_s:
+        return
+    try:
+        pid = int(pid_s)
+    except ValueError:
+        return
+
+    def _run() -> None:
+        if os.name == "nt":
+            import ctypes
+
+            k32 = ctypes.windll.kernel32
+            SYNCHRONIZE = 0x00100000
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            h = k32.OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if not h:
+                os._exit(0)
+            while True:
+                if k32.WaitForSingleObject(h, 2000) == 0:
+                    os._exit(0)
+        else:
+            while True:
+                try:
+                    os.kill(pid, 0)
+                except OSError:
+                    os._exit(0)
+                time.sleep(2)
+
+    threading.Thread(target=_run, name="parent-watch", daemon=True).start()
+
+
 def cmd_serve(args) -> None:
     """本地 WebSocket 控制面（桌面 App 的 sidecar 入口）。"""
+    _watch_parent_pid()
     # 首次启动可能还没密钥：serve 不能因为缺 key 就退出，要先把服务起起来让前端弹「首次配置」
     cfg = _load_cfg(args.config, require_key=False)
     if args.mode:
