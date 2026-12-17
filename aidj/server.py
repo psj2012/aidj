@@ -167,6 +167,11 @@ class Hub:
             return self._remove_dir(str((payload or {}).get("path", "")).strip())
         if cmd == "track_preview":
             return self._track_preview(payload or {})
+        if cmd == "lyrics":
+            # 内嵌 → 同名 .lrc → 网易云在线（带缓存）；在线请求可能慢，ws 层用 to_thread 调它
+            from . import lyrics as lyrics_mod
+            p = payload or {}
+            return lyrics_mod.get_lyrics(str(p.get("title", "")), str(p.get("artist", "")), str(p.get("path", "")))
         if cmd == "set_volume":
             return r.set_volume((payload or {}).get("volume", 70))
         if cmd == "mute":
@@ -385,7 +390,11 @@ class Hub:
                     continue
                 if mtype == "cmd":
                     try:
-                        data = self.handle_cmd(msg.get("cmd", ""), msg.get("payload") or {})
+                        if msg.get("cmd") == "lyrics":
+                            # 联网搜歌词最长几秒，丢线程里不堵事件循环
+                            data = await asyncio.to_thread(self.handle_cmd, "lyrics", msg.get("payload") or {})
+                        else:
+                            data = self.handle_cmd(msg.get("cmd", ""), msg.get("payload") or {})
                         await ws.send(json.dumps({"type": "ack", "cmd": msg.get("cmd"), "ok": True,
                                                   "data": data}, ensure_ascii=False))
                     except Exception as exc:

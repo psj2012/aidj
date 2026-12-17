@@ -420,7 +420,8 @@ class Radio:
     def snapshot(self) -> dict:
         return {
             "running": self.running, "paused": self._pause_evt.is_set(), "pos": self._pos,
-            "track": ({"title": self.cur.title, "artist": self.cur.artist, "album": self.cur.album}
+            "track": ({"title": self.cur.title, "artist": self.cur.artist, "album": self.cur.album,
+                       "path": self.cur.path}
                       if self.cur else None),
             "start": self.cur_start, "length": self.cur_len,
             "queue": self.queue_snapshot(),

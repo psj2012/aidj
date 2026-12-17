@@ -7,6 +7,8 @@ import {
   type Letter,
   type LibraryInfo,
   type LibraryTrack,
+  type LyricsPayload,
+  type LyricsSource,
   type ProgressInfo,
   type QueueItem,
   type RadioConfig,
@@ -15,6 +17,7 @@ import {
   type Snapshot,
   type TrackInfo,
 } from '../types';
+import { trackLyricsKey } from './lyrics';
 import { toast } from './toast';
 
 export interface ConnectParams {
@@ -34,6 +37,16 @@ export interface EngineError {
   where: string;
   message: string;
   ts: number;
+}
+
+/** 当前曲目对应的歌词状态（自动跟随 now_playing / snapshot，无需页面手动请求） */
+export interface LyricsState {
+  /** 对应的曲目 key（trackLyricsKey(track)）；与当前曲目不相等时页面应视为加载中 */
+  key: string;
+  lrc: string;
+  synced: boolean;
+  source: LyricsSource;
+  loading: boolean;
 }
 
 export interface RadioSocket {
@@ -66,12 +79,32 @@ export interface RadioSocket {
   lettersVersion: number;
   /** 正在后台导出节目（export_show 已受理、尚未收到 export_done / export_failed） */
   exporting: boolean;
+  /** 当前曲目的歌词（曲目变化时自动向后端 request('lyrics', { title, artist, path })） */
+  lyrics: LyricsState;
+  /** 忽略内存缓存，重新向后端要一次当前曲目的歌词 */
+  refreshLyrics: () => void;
 }
 
 const MAX_LINES = 50;
 const MAX_QUEUE = 5;
 const REQUEST_TIMEOUT_MS = 20000;
 const DEFAULT_VOLUME = 70;
+
+const EMPTY_LYRICS: LyricsState = { key: '', lrc: '', synced: false, source: 'none', loading: false };
+
+const LYRICS_SOURCES: string[] = ['embedded', 'lrc_file', 'netease', 'none'];
+
+/** 把 ack data 收敛成可信形状（后端字段缺失 / 异常时不至于把界面弄崩） */
+function normalizeLyrics(data: unknown): { lrc: string; synced: boolean; source: LyricsSource } {
+  const d = (data ?? {}) as Partial<LyricsPayload> | null;
+  const lrc = typeof d?.lrc === 'string' ? d.lrc : '';
+  if (!lrc) return { lrc: '', synced: false, source: 'none' };
+  const rawSource = typeof d?.source === 'string' ? d.source : '';
+  const source: LyricsSource = LYRICS_SOURCES.includes(rawSource)
+    ? (rawSource as LyricsSource)
+    : 'none';
+  return { lrc, synced: Boolean(d?.synced), source };
+}
 
 function num(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -108,12 +141,24 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
   const [lettersPending, setLettersPending] = useState(0);
   const [lettersVersion, setLettersVersion] = useState(0);
   const [exporting, setExporting] = useState(false);
+  const [lyrics, setLyrics] = useState<LyricsState>(EMPTY_LYRICS);
+  // 每次 refreshLyrics() +1，强制重跑歌词 effect（并让在途的旧请求作废）
+  const [lyricsNonce, setLyricsNonce] = useState(0);
 
   const wsRef = useRef<WebSocket | null>(null);
   const authedRef = useRef(false);
   const lineSeq = useRef(0);
   // 按 cmd 建的 FIFO 队列：并发同 cmd 的 ack 按顺序配对
   const pendingRef = useRef<Map<string, PendingAck[]>>(new Map());
+  // 歌词内存缓存：key = title|artist|path → 结果（没找到也缓存，避免反复联网）
+  const lyricsCacheRef = useRef<Map<string, { lrc: string; synced: boolean; source: LyricsSource }>>(
+    new Map(),
+  );
+  // 歌词请求序号：回来时对不上说明曲目已切走 / 已刷新，丢弃
+  const lyricsReqRef = useRef(0);
+  const trackKey = trackLyricsKey(track);
+  const trackKeyRef = useRef(trackKey);
+  trackKeyRef.current = trackKey;
 
   const clearEngineError = useCallback(() => setEngineError(null), []);
 
@@ -258,15 +303,20 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
       if (typeof snap.volume === 'number' || typeof snap.muted === 'boolean') applyVolume(snap);
       if (snap.track && snap.track.title) {
         const t = snap.track;
-        setTrack((prev) => ({
-          title: str(t.title),
-          artist: str(t.artist),
-          album: t.album,
-          kind: prev && prev.title === t.title ? prev.kind : undefined,
-          start: num(snap.start, 0),
-          length: num(snap.length, 0),
-          talk_at: prev && prev.title === t.title ? prev.talk_at : null,
-        }));
+        setTrack((prev) => {
+          const same = prev !== null && prev.title === str(t.title) && prev.artist === str(t.artist);
+          const path = typeof t.path === 'string' ? t.path : '';
+          return {
+            title: str(t.title),
+            artist: str(t.artist),
+            album: t.album,
+            path: path || (same ? prev?.path : undefined),
+            kind: prev && prev.title === t.title ? prev.kind : undefined,
+            start: num(snap.start, 0),
+            length: num(snap.length, 0),
+            talk_at: prev && prev.title === t.title ? prev.talk_at : null,
+          };
+        });
         setProgress({
           pos: num(snap.pos, 0),
           start: num(snap.start, 0),
@@ -286,6 +336,7 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
             title: str(d.title),
             artist: str(d.artist),
             album: typeof d.album === 'string' ? d.album : undefined,
+            path: typeof d.path === 'string' ? d.path : undefined,
             kind: typeof d.kind === 'string' ? d.kind : undefined,
             start: num(d.start, 0),
             length: num(d.length, 0),
@@ -500,6 +551,51 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
     };
   }, [ws, token, settleAllPending]);
 
+  // 歌词：当前曲目变化（title|artist|path 任一变化）或重新连上引擎时，自动向后端要一次。
+  const refreshLyrics = useCallback(() => {
+    const key = trackKeyRef.current;
+    if (key) lyricsCacheRef.current.delete(key);
+    setLyricsNonce((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!trackKey) {
+      lyricsReqRef.current += 1;
+      setLyrics((prev) => (prev.key === '' ? prev : EMPTY_LYRICS));
+      return;
+    }
+    // 断线时不发：request 会直接 reject；等 status 回到 connected 这个 effect 会重跑
+    if (status !== 'connected') return;
+
+    const cached = lyricsCacheRef.current.get(trackKey);
+    if (cached) {
+      setLyrics({ key: trackKey, ...cached, loading: false });
+      return;
+    }
+
+    const reqId = (lyricsReqRef.current += 1);
+    setLyrics({ key: trackKey, lrc: '', synced: false, source: 'none', loading: true });
+
+    // 后端：request('lyrics', { title, artist, path }) → { lrc, synced, source, title, artist }
+    request<LyricsPayload>('lyrics', {
+      title: track?.title ?? '',
+      artist: track?.artist ?? '',
+      path: track?.path ?? '',
+    })
+      .then((data) => {
+        const payload = normalizeLyrics(data);
+        lyricsCacheRef.current.set(trackKey, payload);
+        // 曲目已切走 / 已 refreshLyrics：丢弃这份迟到的结果
+        if (lyricsReqRef.current !== reqId) return;
+        setLyrics({ key: trackKey, ...payload, loading: false });
+      })
+      .catch(() => {
+        if (lyricsReqRef.current !== reqId) return;
+        // 请求失败不写缓存，refreshLyrics() 可以重试
+        setLyrics({ key: trackKey, lrc: '', synced: false, source: 'none', loading: false });
+      });
+  }, [trackKey, status, request, lyricsNonce]);
+
   return {
     status,
     statusDetail,
@@ -524,5 +620,7 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
     lettersPending,
     lettersVersion,
     exporting,
+    lyrics,
+    refreshLyrics,
   };
 }

@@ -1,10 +1,17 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { IcClock, IcExport, IcNext, IcPause, IcPlay, IcSignal, IcSkip } from '../components/icons';
 import { coverVars } from '../lib/cover';
 import { firstChar, fmtTime, kindMeta } from '../lib/format';
+import {
+  findActiveLine,
+  hasSyncedLines,
+  lyricsSourceLabel,
+  parseLrc,
+  trackLyricsKey,
+} from '../lib/lyrics';
 import type { Playback } from '../lib/playback';
 import { toast } from '../lib/toast';
-import type { RadioSocket } from '../lib/useRadioSocket';
+import type { LyricsState, RadioSocket } from '../lib/useRadioSocket';
 import {
   SAMPLE_RATE,
   type ConnStatus,
@@ -22,6 +29,7 @@ interface StageProps {
   running: boolean;
   connected: boolean;
   exporting: boolean;
+  lyrics: LyricsState;
   onToggle: () => void;
   onNext: () => void;
   onSkipTalk: () => void;
@@ -37,6 +45,7 @@ function Stage({
   running,
   connected,
   exporting,
+  lyrics,
   onToggle,
   onNext,
   onSkipTalk,
@@ -51,6 +60,35 @@ function Stage({
   const coverLabel = (track?.album || track?.artist || 'AIDJ RADIO').toUpperCase();
   const coverState = paused ? 'PAUSED' : connected ? 'NOW PLAYING' : 'OFFLINE';
 
+  // 封面 ↔ 歌词：默认展示封面，点封面或左下胶囊切到歌词（切歌后保持用户选的面）。
+  const [showLyrics, setShowLyrics] = useState(false);
+  const trackKey = trackLyricsKey(track);
+  // 曲目刚变、hook 里的歌词状态还没跟上时（key 不一致）按「加载中」处理，避免闪现上一首的歌词
+  const ly = lyrics.key === trackKey ? lyrics : null;
+  const rows = useMemo(() => parseLrc(ly?.lrc ?? ''), [ly?.lrc]);
+  const synced = Boolean(ly?.synced) && hasSyncedLines(rows);
+  const activeIdx = synced ? findActiveLine(rows, np.elapsed) : -1;
+  const srcLabel = ly && rows.length > 0 ? lyricsSourceLabel(ly.source) : '';
+  const loading = track !== null && (!ly || ly.loading);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // 同步歌词：当前行滚到容器正中（平滑）；没有时间轴时停在顶部
+  useEffect(() => {
+    if (!showLyrics) return;
+    const box = bodyRef.current;
+    if (!box) return;
+    const row = activeIdx >= 0 ? box.querySelector<HTMLElement>(`[data-ly="${activeIdx}"]`) : null;
+    if (!row) {
+      if (box.scrollTop !== 0) box.scrollTop = 0;
+      return;
+    }
+    const top = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2;
+    const reduce =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' });
+  }, [showLyrics, synced, activeIdx, trackKey, ly?.lrc]);
+
   return (
     <section className="stage" aria-label="正在播放">
       <div className="stage-inner">
@@ -59,10 +97,20 @@ function Stage({
           <div className="vinyl" aria-hidden="true" />
           <div
             key={title}
-            className="cover"
+            className={`cover${showLyrics ? ' is-off' : ''}`}
             style={cv}
-            role="img"
-            aria-label={`${title} 封面`}
+            role="button"
+            tabIndex={showLyrics ? -1 : 0}
+            aria-label={`${title} 封面，点击查看歌词`}
+            aria-hidden={showLyrics}
+            title="点击查看歌词"
+            onClick={() => setShowLyrics(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                e.preventDefault();
+                setShowLyrics(true);
+              }
+            }}
           >
             <div className="ct">{coverLabel}</div>
             <div className="cname">
@@ -73,6 +121,65 @@ function Stage({
               {km ? km.label : 'ON AIR'} · {fmtTime(np.elapsed)}
             </div>
           </div>
+
+          {showLyrics ? (
+            <div className="lyrics-card" role="region" aria-label="歌词">
+              <div className="lyrics-head">
+                <span className="lyrics-kicker">
+                  <b>歌词</b> · LYRICS
+                </span>
+                {srcLabel ? (
+                  <span className={`lyrics-src src-${ly?.source ?? 'none'}`}>{srcLabel}</span>
+                ) : null}
+              </div>
+              {loading ? (
+                <div className="lyrics-state" aria-live="polite">
+                  <span className="lyrics-spin" aria-hidden="true" />
+                  <b>正在找歌词…</b>
+                </div>
+              ) : !track ? (
+                <div className="lyrics-state">
+                  <b>等待第一首歌…</b>
+                  <small>开始播放后，这里会自动显示歌词。</small>
+                </div>
+              ) : rows.length === 0 ? (
+                <div className="lyrics-state">
+                  <b>没找到这首歌的歌词</b>
+                  <small>内嵌标签、同名 .lrc 和网易云都没有匹配到，换一首歌试试。</small>
+                </div>
+              ) : (
+                <div className={`lyrics-body${synced ? '' : ' plain'}`} ref={bodyRef}>
+                  {rows.map((ln, i) => {
+                    const active = synced && i === activeIdx;
+                    const near =
+                      synced && activeIdx >= 0 && !active && Math.abs(i - activeIdx) === 1;
+                    return (
+                      <div
+                        key={`${i}-${ln.time ?? 'p'}-${ln.text}`}
+                        data-ly={i}
+                        className={`ly-row${active ? ' active' : ''}${near ? ' near' : ''}${
+                          ln.meta ? ' meta' : ''
+                        }`}
+                      >
+                        {ln.text}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          <button
+            type="button"
+            className="lyrics-toggle"
+            onClick={() => setShowLyrics((v) => !v)}
+            aria-label={showLyrics ? '返回封面' : '查看歌词'}
+            aria-pressed={showLyrics}
+            title={showLyrics ? '返回封面' : '查看歌词'}
+          >
+            {showLyrics ? '封面' : '歌词'}
+          </button>
         </div>
 
         <div className="track">
@@ -329,7 +436,7 @@ function QueuePanel({ queue }: { queue: QueueItem[] }) {
 /* ------------------------------- 电台页面 ------------------------------- */
 
 export default function RadioPage({ rt, np }: { rt: RadioSocket; np: Playback }) {
-  const { track, paused, status, lines, queue, send, request, running, exporting } = rt;
+  const { track, paused, status, lines, queue, send, request, running, exporting, lyrics } = rt;
 
   const exportShow = () => {
     if (exporting) return;
@@ -352,6 +459,7 @@ export default function RadioPage({ rt, np }: { rt: RadioSocket; np: Playback })
         running={running}
         connected={status === 'connected'}
         exporting={exporting}
+        lyrics={lyrics}
         onToggle={() => send('toggle')}
         onNext={() => send('next')}
         onSkipTalk={() => send('skip_talk')}

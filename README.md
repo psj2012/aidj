@@ -221,6 +221,7 @@ cd apps/desktop && npm run tauri build   # ② NSIS 安装包 → apps/desktop/s
 - 首次启动没 key 会弹「首次配置」窗（LLM Base URL / API Key / 模型 / 豆包 3.0 Key）→ `save_secrets` 写入 `secrets.toml` 并热重建 LLM/TTS
 - 设置页可改节目名 / 城市（`persona.show/city`）、切换已配置的 TTS 引擎；本地 GPU 引擎见 `config.toml` 里 `[tts.local_gpu]` 的注释（OpenAI 兼容 `/v1/audio/speech`）
 - 电台页有「导出节目」（`export_show` 离线渲染 N 首到 `out/exports/*.mp3`）与「台标 / 报时」按钮（QuickCart：`quick_cart {ident|hour|thanks}`，文案可在 `config.toml` 的 `[carts]` 自定义）
+- **歌词**：电台页点大封面可切到「歌词」面板（再点切回），根据进度自动高亮滚动。取词顺序：音频内嵌标签（ID3 USLT / Vorbis LYRICS）→ 同目录同名 `.lrc` → 网易云在线搜索（结果缓存到 `%APPDATA%\aidj\lyrics_cache`）。对应 WS 命令 `lyrics {title, artist, path}` → `{lrc, synced, source}`
 
 ## 6. 已知限制
 

@@ -6,6 +6,8 @@ export interface TrackInfo {
   title: string;
   artist: string;
   album?: string;
+  /** 本地音频绝对路径（后端 now_playing / snapshot.track 都带；用于查内嵌 / 同名 .lrc 歌词） */
+  path?: string;
   kind?: string;
   start?: number;
   length?: number;
@@ -52,7 +54,7 @@ export interface Snapshot {
   running?: boolean;
   paused?: boolean;
   pos?: number;
-  track?: { title: string; artist: string; album?: string } | null;
+  track?: { title: string; artist: string; album?: string; path?: string } | null;
   start?: number;
   length?: number;
   queue?: QueueItem[];
@@ -138,6 +140,18 @@ export const DEFAULT_CONFIG: RadioConfig = {
 };
 
 export type SendFn = (cmd: string, payload?: Record<string, unknown>) => boolean;
+
+/** 歌词来源：内嵌标签 / 同名 .lrc 文件 / 网易云在线 / 没找到 */
+export type LyricsSource = 'embedded' | 'lrc_file' | 'netease' | 'none';
+
+/** request('lyrics', { title, artist, path }) 的 ack data */
+export interface LyricsPayload {
+  lrc: string;
+  synced: boolean;
+  source: LyricsSource;
+  title?: string;
+  artist?: string;
+}
 
 /** 发命令并等对应 cmd 的 ack；ok:false 时 reject */
 export type RequestFn = <T = any>(cmd: string, payload?: Record<string, unknown>) => Promise<T>;
