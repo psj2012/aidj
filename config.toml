@@ -6,13 +6,13 @@ model = "doubao-seed-2.1-pro"                    # 中文口语最自然，1.5s 
 fallback_model = "volcengine/deepseek-v4.1-flash" # 主模型失败时兜底，0.7s
 thinking = false                                  # 关掉思维链，口播不需要
 max_tokens = 500
-temperature = 1.05
+temperature = 1.15      # 调高一点更有创造力（串场更活）；想更稳就回到 1.0
 timeout = 40.0
 
 # ============ 语音合成 ============
 [tts]
 engine = "volc3"                                   # 默认豆包 3.0（Seed TTS），失败可改 auto / edge / kokoro / sapi
-model_dir = "models/kokoro"                        # 177MB 离线模型（相对 config.toml 所在目录）
+model_dir = "D:/AIDJ/models/kokoro"                # 177MB 离线模型（绝对路径；安装版也用这份）
 sid = 58                                           # 音色：3~57 女声，58~102 男声（用 voice-samples 试听后再定）
 speed = 1.05
 threads = 4
@@ -36,14 +36,15 @@ model_id = "doubao-seed-tts-3.0"
 # model = "speech-2.8-hd"
 # voice = "male-qn-qingse"
 
-# 本地 GPU 部署的开源 TTS（OpenAI 兼容 /v1/audio/speech；CosyVoice2 / GPT-SoVITS / Fish Speech / IndexTTS2 等）
-# 模型由你自己起一个本地服务（如 http://127.0.0.1:9880），然后在设置页或这里把 engine 改成 "local_gpu"
-# [tts.local_gpu]
-# base_url = "http://127.0.0.1:9880"
-# api_key = ""            # 本地服务多数不需要
-# model = "tts-1"
-# voice = "default"       # 部分服务用它选参考音色
-# speed = 1.0
+# 本地 GPU 部署的开源 TTS（OpenAI 兼容 /v1/audio/speech）
+# 用 audio.cpp 的 audiocpp_server（CosyVoice3 GGUF，RTX 5080 上 CUDA 跑），模型在 D:/AIDJ/models/audiocpp
+# 先启动服务：D:\AIDJ\scripts\start_local_gpu_tts.bat（或双击），再到设置页切「本地 GPU」/ 把 engine 改成 local_gpu
+[tts.local_gpu]
+base_url = "http://127.0.0.1:9880"
+api_key = ""            # 本地服务不需要
+model = "cosyvoice3"    # 对应 server.json 里的 models[].id
+voice = "azhe"          # voices 目录里的参考音色（azhe / xiaoman，来自豆包 3.0 克隆的参考音频）
+speed = 1.0
 
 # [tts.dashscope]
 # api_key = ""
@@ -103,6 +104,11 @@ sample_rate = 44100
 no_repeat_window = 30
 clip = 0.0              # >0 时每首只播前 N 秒（调试用）
 announce = true
+# 串场词长短（句数范围，两句主持轮流说的总行数）：短串场（开场/换歌串场）与长聊分别设
+talk_lines_min = 2      # 短串场最少几句
+talk_lines_max = 3      # 短串场最多几句（如想更精炼改成 2~2）
+long_lines_min = 5      # 长聊最少几句
+long_lines_max = 8      # 长聊最多几句
 
 # ============ 听众来信 / 点歌 ============
 [letters]

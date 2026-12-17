@@ -153,10 +153,21 @@ class Radio:
                 except Exception as exc:
                     print(f"[来信] 自动生成失败（{type(exc).__name__}: {exc}），这轮不念信")
         track = None
-        if letter is not None and letter.song:
-            track = find_requested(letter.song, self.all_tracks)
+        if letter is not None:
+            if letter.song:
+                track = find_requested(letter.song, self.all_tracks)
+                if track is None:
+                    print(f"[来信] {letter.sender} 点的《{letter.song}》曲库里没有，改按来信内容配一首")
             if track is None:
-                print(f"[来信] {letter.sender} 点的《{letter.song}》曲库里没有，只念信")
+                # 来信没点歌（或点的歌库里没有）：按来信内容从曲库里挑一首最贴的，挑不到再随机
+                try:
+                    from .letters import pick_song_for_letter
+                    exclude = {t.path for t in self.prev_tracks}
+                    track = pick_song_for_letter(self.cfg, letter, self.all_tracks, exclude=exclude)
+                    if track is not None:
+                        print(f"[来信] 按来信内容配歌：《{track.title}》")
+                except Exception as exc:
+                    print(f"[来信] 按来信配歌失败（{type(exc).__name__}: {exc}），改为随机")
         return letter, track or self.seq.next(self.cur)
 
     # ---------- 双主持 ----------
@@ -335,10 +346,12 @@ class Radio:
         r = self.cfg.radio
         applied = {}
         for k in ("speak_every", "long_every", "crossfade", "duck_db", "music_gain", "voice_gain",
-                  "talk_offset", "emotion_tags", "mode", "track_loudness_db"):
+                  "talk_offset", "emotion_tags", "mode", "track_loudness_db",
+                  "talk_lines_min", "talk_lines_max", "long_lines_min", "long_lines_max"):
             if k in patch:
-                setattr(r, k, patch[k])
-                applied[k] = patch[k]
+                val = int(patch[k]) if k.endswith(("_min", "_max")) else patch[k]
+                setattr(r, k, val)
+                applied[k] = val
         if "duck_db" in applied:
             self.mix.duck_level = float(10 ** (float(r.duck_db) / 20.0))
         if "mode" in applied:
@@ -403,7 +416,8 @@ class Radio:
         from . import config as config_mod
         patch: dict = {"radio": {}, "letters": {}, "tts": {}, "host_voices": {}}
         for k in ("speak_every", "long_every", "crossfade", "duck_db", "music_gain", "voice_gain",
-                  "talk_offset", "emotion_tags", "mode", "track_loudness_db"):
+                  "talk_offset", "emotion_tags", "mode", "track_loudness_db",
+                  "talk_lines_min", "talk_lines_max", "long_lines_min", "long_lines_max"):
             if k in applied:
                 patch["radio"][k] = applied[k]
         if "letter_every" in applied:
@@ -440,7 +454,9 @@ class Radio:
             "config": {"speak_every": self.cfg.radio.speak_every, "long_every": self.cfg.radio.long_every,
                        "crossfade": self.cfg.radio.crossfade, "duck_db": self.cfg.radio.duck_db,
                        "emotion_tags": self.cfg.radio.emotion_tags, "mode": self.cfg.radio.mode,
-                       "letter_every": self.cfg.letters.every},
+                       "letter_every": self.cfg.letters.every,
+                       "talk_lines_min": self.cfg.radio.talk_lines_min, "talk_lines_max": self.cfg.radio.talk_lines_max,
+                       "long_lines_min": self.cfg.radio.long_lines_min, "long_lines_max": self.cfg.radio.long_lines_max},
         }
 
     # ---------- 音量 / 插队来信 / 曲库（M2） ----------

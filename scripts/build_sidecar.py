@@ -16,7 +16,8 @@ WORK = BUILD / "pyinstaller"
 ENTRY = ROOT / "scripts" / "sidecar_main.py"
 
 # sounddevice 自带 portaudio DLL，必须整包收；websockets / openai 有延迟/动态导入
-COLLECT_ALL = ["sounddevice"]
+# sherpa_onnx 是 Kokoro 本地 CPU 合成（onnxruntime.dll + 原生 pyd，约 32MB，整包收）
+COLLECT_ALL = ["sounddevice", "sherpa_onnx"]
 COLLECT_SUBMODULES = ["websockets", "openai"]
 
 HIDDEN_IMPORTS = [
@@ -37,11 +38,12 @@ HIDDEN_IMPORTS = [
     "aidj.letters",
     "aidj.letters_cli",
     "aidj.dialogue",
+    "sherpa_onnx",
+    "sherpa_onnx.offline_tts",
 ]
 
-# 明确排除：sherpa_onnx 只在 Kokoro 内部延迟 import，绝不能扫进包
+# 明确排除：只在 Kokoro 内部延迟 import 的大件（sherpa_onnx 已改为整包收）
 EXCLUDES = [
-    "sherpa_onnx",
     "openvino",
     "torch",
     "scipy",

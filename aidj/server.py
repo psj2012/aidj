@@ -72,7 +72,9 @@ def build_config_summary(radio) -> dict:
         "radio": {"speak_every": cfg.radio.speak_every, "long_every": cfg.radio.long_every,
                   "crossfade": cfg.radio.crossfade, "duck_db": cfg.radio.duck_db,
                   "emotion_tags": cfg.radio.emotion_tags, "mode": cfg.radio.mode,
-                  "letter_every": cfg.letters.every},
+                  "letter_every": cfg.letters.every,
+                  "talk_lines_min": cfg.radio.talk_lines_min, "talk_lines_max": cfg.radio.talk_lines_max,
+                  "long_lines_min": cfg.radio.long_lines_min, "long_lines_max": cfg.radio.long_lines_max},
         "volume": radio.volume, "muted": radio.muted,
         "persona": {"show": cfg.persona.show, "city": cfg.persona.city},
     }

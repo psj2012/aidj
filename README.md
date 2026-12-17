@@ -208,6 +208,16 @@ cd apps/desktop && npm run tauri dev
 `READY {"port":..,"token":..}` 然后把端口与 token 用 `engine-ready` 事件交给前端。
 事件与命令的完整协议见 `docs/DESIGN.md` 附录 A。
 
+### 本地 TTS（GPU / CPU）
+
+- **本地 GPU · CosyVoice3 GGUF（audio.cpp 服务，实测 RTX 5080 可用）**
+  - 文件都在 `D:/AIDJ/models/audiocpp/`：`bin_vulkan/audiocpp_server.exe`（Vulkan 版，另有 `bin/` CUDA 版）、`cosyvoice3-q8_0.gguf`（2.26GB）、`server.json`、`voices/azhe.wav|xiaoman.wav` + `prompt_text`（参考音色，用豆包 3.0 合成后克隆）。
+  - 启动服务：双击 `scripts/start_local_gpu_tts.bat`（监听 `http://127.0.0.1:9880`，`/health` `/v1/models` `/v1/audio/speech`）。首次请求加载模型约 11s，之后每句 ~0.8–2s（RTX 5080 Vulkan）。
+  - AIDJ 设置页「语音引擎」→ 选「本地 GPU（OpenAI 兼容 /v1/audio/speech）」；配置在 `config.toml` 的 `[tts.local_gpu]`（base_url / model=cosyvoice3 / voice=azhe；换音色填 `xiaoman`）。服务没起时该项显示「未配置」，强切会被拒绝并提示原因。
+- **本地 CPU · Kokoro 82M（已内置 sidecar）**
+  - `sherpa_onnx` 已打进 `aidj-engine.exe`（sidecar 44MB）；模型在 `D:/AIDJ/models/kokoro`（`[tts] model_dir` 指向它）。
+  - 设置页选「Kokoro 82M（本地 CPU）」；实测合成 3.3s 音频约 4.6s（CPU），比 GPU 慢 5 倍左右，适合作离线兜底。
+
 ### 打包安装包（M3）
 
 ```bash
@@ -219,7 +229,8 @@ cd apps/desktop && npm run tauri build   # ② NSIS 安装包 → apps/desktop/s
 - `secrets.toml`（API key）不打进安装包：装好后把它放到安装目录（与 `config.toml` 同目录）或 `%APPDATA%\aidj\`
 - 桌面端行为：**点 X = 退出并停止播放**（引擎随之退出）；最小化不退出，托盘左键恢复主窗，右键菜单「播放/暂停 · 跳过这段话 · 下一首 · 显示主窗口 · 退出 AIDJ」；引擎子进程意外退出会被看门狗自动拉起并重连；单实例（已在运行时再打开只会把旧窗口叫到前面）；引擎带父进程看护（桌面壳崩溃/被强杀时引擎 2 秒内自行退出，不留孤儿进程）
 - 首次启动没 key 会弹「首次配置」窗（LLM Base URL / API Key / 模型 / 豆包 3.0 Key）→ `save_secrets` 写入 `secrets.toml` 并热重建 LLM/TTS
-- 设置页可改节目名 / 城市（`persona.show/city`）、切换已配置的 TTS 引擎；本地 GPU 引擎见 `config.toml` 里 `[tts.local_gpu]` 的注释（OpenAI 兼容 `/v1/audio/speech`）
+- 设置页可改节目名 / 城市（`persona.show/city`）、切换已配置的 TTS 引擎（豆包 3.0 / 本地 GPU / 本地 CPU Kokoro / Windows SAPI / Edge）；本地 GPU 引擎见 `config.toml` 里 `[tts.local_gpu]`（OpenAI 兼容 `/v1/audio/speech`，先起 `scripts/start_local_gpu_tts.bat`）
+- 串场词/来信在 `config.toml`：`[radio] talk_lines_min/talk_lines_max`（短串场句数范围）、`long_lines_min/long_lines_max`（长聊句数范围）；`[llm] temperature` 调创造力；来信没点歌时引擎会让 LLM 按来信内容从曲库里挑最贴的一首（`letters.pick_song_for_letter`）
 - 电台页有「导出节目」（`export_show` 离线渲染 N 首到 `out/exports/*.mp3`）与「台标 / 报时」按钮（QuickCart：`quick_cart {ident|hour|thanks}`，文案可在 `config.toml` 的 `[carts]` 自定义）
 - **歌词**：电台页点大封面可切到「歌词」面板（再点切回），根据进度自动高亮滚动。取词顺序：音频内嵌标签（ID3 USLT / Vorbis LYRICS）→ 同目录同名 `.lrc` → 网易云在线搜索（结果缓存到 `%APPDATA%\aidj\lyrics_cache`）。对应 WS 命令 `lyrics {title, artist, path}` → `{lrc, synced, source}`
 

@@ -139,6 +139,8 @@ GEN_SYSTEM = (
     "不要出现『治愈』『陪伴』『缘分』这类空话；每条 25 到 70 字；"
     "可以提到具体的时间、地点、小事、天气、工作、路上看到的东西；"
     "署名用普通的中文名字或昵称，城市用中国城市。"
+    "写点歌的投稿时，所点的歌必须和正文里的故事、情绪、场景对得上"
+    "（比如失眠的人点安静的歌、下班路上点轻快的老歌），并在正文里自然说出为什么点这首，不要随机点一首不相关的歌。"
 )
 
 GEN_USER = """请写 {n} 条听众来稿，输出 JSON 数组，每项字段：
@@ -188,6 +190,47 @@ def generate_letters(cfg, tracks: list[Track], n: int = 3, with_requests: bool =
             song=str(it.get("song") or "").strip()[:40],
         ))
     return out
+
+
+def pick_song_for_letter(cfg, letter, tracks: list[Track], exclude: set[str] | None = None) -> Track | None:
+    """来信没点歌（或点的歌库里没有）时：让 LLM 从候选曲里挑一首和信最搭的；失败返回 None 走随机。"""
+    from openai import OpenAI
+
+    cands = [t for t in tracks if t.title and t.path not in (exclude or set())]
+    if not cands:
+        return None
+    random.shuffle(cands)
+    pick = cands[:40]
+    lines = "\n".join(f"- {t.title}{(' - ' + t.artist) if t.artist else ''}" for t in pick)
+    try:
+        client = OpenAI(api_key=cfg.llm.api_key, base_url=cfg.llm.base_url,
+                        timeout=cfg.llm.timeout, max_retries=1)
+        msg = [
+            {"role": "system", "content": (
+                "你是电台选歌编辑。根据听众来信的内容，从候选曲目里挑一首和信里情绪、场景最贴的歌。"
+                "只输出 JSON：{\"song\": \"歌名\"}，歌名必须从候选列表里原样照抄；都不合适就输出 {\"song\": \"\"}。"
+            )},
+            {"role": "user", "content": f"来信人：{letter.sender}（{letter.city}）\n来信内容：{letter.text}\n\n候选曲目：\n{lines}"},
+        ]
+        kwargs = dict(model=cfg.llm.model, messages=msg, temperature=0.5, max_tokens=120)
+        if not cfg.llm.thinking:
+            kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+        resp = client.chat.completions.create(**kwargs)
+        raw = (resp.choices[0].message.content or "").strip()
+        raw = re.sub(r"^```(?:json)?|```$", "", raw, flags=re.M).strip()
+        s, e = raw.find("{"), raw.rfind("}")
+        if s < 0 or e < 0:
+            return None
+        song = str((json.loads(raw[s:e + 1]) or {}).get("song") or "").strip()
+        if not song:
+            return None
+        key = _norm(song)
+        for t in pick:
+            if _norm(t.title) == key or _norm(song_candidates(t.title)[0]) == key:
+                return t
+        return find_requested(song, pick)
+    except Exception:
+        return None
 
 
 # ---------------- 提示词（给 DJ 念） ----------------

@@ -37,9 +37,13 @@ class DialogMixin:
             "4. 歌名念完整：中文照抄，英文保留原文，不要截断、不要硬翻。",
             "5. 禁用这些腔调：" + "、".join(DEFAULT_BANNED + list(p.banned or [])) + "。",
             "6. 不要旁白、不要动作描写、不要括号说明、不要 emoji、不要 markdown。",
+            "7. 必须说到点上：每段至少有一句只属于这首歌/这位歌手的具体内容——比如歌名里的意象或字面意思、曲风与编曲质感（钢琴/吉他/鼓点/合成器/弦乐、节奏快慢）、专辑或年份（只能用我给的信息）、最适合听的场景或心情；"
+            "严禁放之四海而皆准的套话，例如「唱进了心里」「旋律一响回忆就涌上来」「每一句都很有感觉」「让人沉醉」「太治愈了」——这种说了等于没说的句子不要出现。",
+            "8. 要有具体细节和个人口味：可以明确说喜欢哪一点、不太吃哪一套，两位主持人观点可以不一样（一个喜欢一个拆台），不要互相捧场式附和。",
+            "9. 可以呼应上一首（同一歌手/同一时代/同一个主题）做对比或延续；可以拿歌名的字面意思开个小玩笑（别硬玩梗）。",
         ]
         if use_tags:
-            head.append("7. 允许在**其中一句的最开头**放一个情感标签（如 [sighs]），只能从这些里选："
+            head.append("10. 允许在**其中一句的最开头**放一个情感标签（如 [sighs]），只能从这些里选："
                         + " ".join(f"[{t}]" for t in sorted(EMOTION_TAGS))
                         + "；整段对话最多一个，别每段都用。")
         head += [
@@ -64,12 +68,29 @@ class DialogMixin:
         now = now or datetime.datetime.now()
         want_tags = self.use_tags if allow_tags is None else (self.use_tags and allow_tags)
         n_min, n_max, (c_lo, c_hi), desc = DIALOG_SPEC[kind]
+        # 句数范围可由配置覆盖（[radio] talk_lines_min/max、long_lines_min/max）
+        if kind in ("open", "link"):
+            n_min = max(1, int(getattr(self.cfg.radio, "talk_lines_min", n_min) or n_min))
+            n_max = max(n_min, int(getattr(self.cfg.radio, "talk_lines_max", n_max) or n_max))
+        elif kind == "long":
+            n_min = max(2, int(getattr(self.cfg.radio, "long_lines_min", n_min) or n_min))
+            n_max = max(n_min, int(getattr(self.cfg.radio, "long_lines_max", n_max) or n_max))
 
         user = [f"当前时间：{_time_label(now)}，{_weekday(now)}。"]
         if prev:
             user.append(f"刚刚播完：{prev[-1].display}。")
         if nxt is not None:
-            meta = f"（{nxt.year}年）" if nxt.year else ""
+            bits = []
+            if nxt.year:
+                bits.append(f"{nxt.year}年")
+            if nxt.album:
+                bits.append(f"专辑《{nxt.album}》")
+            if getattr(nxt, "genre", ""):
+                bits.append(f"风格标签：{nxt.genre}")
+            if getattr(nxt, "duration", 0):
+                d = int(nxt.duration)
+                bits.append(f"时长 {d // 60}:{d % 60:02d}")
+            meta = ("（" + "，".join(bits) + "）") if bits else ""
             user.append(f"接下来要播：{nxt.display}{meta}。")
         user.append(f"任务：{desc}。")
         user.append(f"行数 {n_min} 到 {n_max} 行，每行 {c_lo} 到 {c_hi} 个字；两个人轮流说，别一个人连说三句。")

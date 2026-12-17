@@ -58,6 +58,10 @@ class RadioConfig:
     no_repeat_window: int = 30      # shuffle 时最近多少首不重播
     clip: float = 0.0               # >0 时每首只播前 N 秒（调试用）
     announce: bool = True           # 控制台打印口播文本
+    talk_lines_min: int = 2         # 短串场（开场/串场）句数下限
+    talk_lines_max: int = 3         # 短串场句数上限
+    long_lines_min: int = 5         # 长聊句数下限
+    long_lines_max: int = 8         # 长聊句数上限
 
 
 @dataclasses.dataclass
