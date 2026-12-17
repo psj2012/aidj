@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Slider from '../components/Slider';
 import { clamp, firstChar, fmtTime, kindMeta } from '../lib/format';
+import { toast } from '../lib/toast';
 import type { RadioSocket } from '../lib/useRadioSocket';
 import {
   SAMPLE_RATE,
@@ -56,9 +57,13 @@ interface PlayerCardProps {
   talking: boolean;
   running: boolean;
   connected: boolean;
+  exporting: boolean;
   onToggle: () => void;
   onNext: () => void;
   onSkipTalk: () => void;
+  onExport: () => void;
+  onIdent: () => void;
+  onHour: () => void;
 }
 
 function PlayerCard({
@@ -70,9 +75,13 @@ function PlayerCard({
   talking,
   running,
   connected,
+  exporting,
   onToggle,
   onNext,
   onSkipTalk,
+  onExport,
+  onIdent,
+  onHour,
 }: PlayerCardProps) {
   const title = track?.title || '等待第一首歌…';
   const artistLine = track
@@ -152,6 +161,35 @@ function PlayerCard({
               title="跳过这段话（S）：跳过口播，继续放歌"
             >
               跳过这段话
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={onExport}
+              disabled={exporting}
+              title="用当前配置离线渲染 3 首节目到 out/exports/"
+            >
+              {exporting ? '导出中…' : '导出节目'}
+            </button>
+          </div>
+
+          <div className="row chip-row">
+            <span className="meta-line">插播</span>
+            <button
+              type="button"
+              className="chip"
+              onClick={onIdent}
+              title="立刻在音乐上叠一句台标"
+            >
+              台标
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={onHour}
+              title="立刻在音乐上叠一句整点报时"
+            >
+              报时
             </button>
           </div>
 
@@ -389,7 +427,19 @@ function RhythmCard({ config, send }: { config: RadioConfig; send: SendFn }) {
 /* ------------------------------- 电台页面 ------------------------------- */
 
 export default function RadioPage({ rt }: { rt: RadioSocket }) {
-  const { track, progress, paused, status, lines, queue, config, send, running } = rt;
+  const { track, progress, paused, status, lines, queue, config, send, request, running, exporting } = rt;
+
+  const exportShow = () => {
+    if (exporting) return;
+    request<{ started?: boolean; tracks?: number }>('export_show', { tracks: 3 })
+      .then((data) => {
+        const n = typeof data?.tracks === 'number' ? data.tracks : 3;
+        toast(`开始导出 ${n} 首节目…`);
+      })
+      .catch((e: unknown) => {
+        toast(`导出失败：${e instanceof Error ? e.message : String(e)}`, 'warn');
+      });
+  };
 
   const frozen = paused || status !== 'connected';
   const pos = useSmoothedPos(progress, frozen);
@@ -414,9 +464,13 @@ export default function RadioPage({ rt }: { rt: RadioSocket }) {
             talking={talking}
             running={running}
             connected={status === 'connected'}
+            exporting={exporting}
             onToggle={() => send('toggle')}
             onNext={() => send('next')}
             onSkipTalk={() => send('skip_talk')}
+            onExport={exportShow}
+            onIdent={() => send('quick_cart', { id: 'ident' })}
+            onHour={() => send('quick_cart', { id: 'hour' })}
           />
           <RhythmCard config={config} send={send} />
         </div>

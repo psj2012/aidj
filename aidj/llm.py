@@ -81,8 +81,9 @@ class DJWriter(DialogMixin):
         self.cfg = cfg
         self.use_tags = use_tags
         self.client = OpenAI(
-            api_key=cfg.llm.api_key,
-            base_url=cfg.llm.base_url,
+            # 首次启动还没填 key 时也要能把引擎拉起来（前端先弹配置窗）；填完会热重建 client
+            api_key=cfg.llm.api_key or "sk-not-configured",
+            base_url=cfg.llm.base_url or "http://127.0.0.1:9/v1",
             timeout=cfg.llm.timeout,
             max_retries=1,
         )

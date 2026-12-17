@@ -60,6 +60,7 @@ export interface Snapshot {
   config?: Partial<RadioConfig>;
   volume?: number;
   muted?: boolean;
+  persona?: { show: string; city: string };
 }
 
 /* --------------------------- M2 控制面扩展类型 --------------------------- */
@@ -71,10 +72,19 @@ export interface LibraryDir {
   exists: boolean;
 }
 
+export interface LibraryTrack {
+  path: string;
+  title: string;
+  artist: string;
+  album?: string;
+  duration: number;
+}
+
 export interface LibraryInfo {
   count: number;
   total_seconds: number;
   dirs: LibraryDir[];
+  tracks: LibraryTrack[];
 }
 
 /** letters_list / letters_generate / letters_changed 里的单封来信 */
@@ -109,6 +119,7 @@ export interface ConfigSummary {
   hosts: { name: string; voice_id: string }[];
   music_dirs: string[];
   letters: { every: number; auto_generate: boolean; pending: number };
+  persona: { show: string; city: string };
   radio: Partial<RadioConfig>;
   volume: number;
   muted: boolean;

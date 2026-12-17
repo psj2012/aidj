@@ -36,6 +36,15 @@ model_id = "doubao-seed-tts-3.0"
 # model = "speech-2.8-hd"
 # voice = "male-qn-qingse"
 
+# 本地 GPU 部署的开源 TTS（OpenAI 兼容 /v1/audio/speech；CosyVoice2 / GPT-SoVITS / Fish Speech / IndexTTS2 等）
+# 模型由你自己起一个本地服务（如 http://127.0.0.1:9880），然后在设置页或这里把 engine 改成 "local_gpu"
+# [tts.local_gpu]
+# base_url = "http://127.0.0.1:9880"
+# api_key = ""            # 本地服务多数不需要
+# model = "tts-1"
+# voice = "default"       # 部分服务用它选参考音色
+# speed = 1.0
+
 # [tts.dashscope]
 # api_key = ""
 # model = "qwen-tts"
@@ -102,3 +111,9 @@ path = "letters.jsonl"   # 一行一封；记事本往里加一行就是新来�
 every = 4                # 每几首念一封
 auto_generate = true     # 信箱空了自动写新的（点歌只会从曲库里挑，保证放得出来）
 batch = 3                # 每次写几封
+
+# 台标 / 报时 / 致谢文案（QuickCart；可用 {show} {host} {city} {hour} 占位符）
+# [carts]
+# ident = "这里是《{show}》，我是{host}，陪你听歌。"
+# hour = "现在是{hour}点整，这里是《{show}》。"
+# thanks = "谢谢你听到这里，《{show}》继续陪你。"

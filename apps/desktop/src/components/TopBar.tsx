@@ -11,6 +11,8 @@ interface TopBarProps {
   volume: number;
   muted: boolean;
   clock: string;
+  persona: { show: string; city: string };
+  hosts: { name: string }[];
 }
 
 const STATUS_META: Record<ConnStatus, { cls: string; label: string }> = {
@@ -29,6 +31,8 @@ export default function TopBar({
   volume,
   muted,
   clock,
+  persona,
+  hosts,
 }: TopBarProps) {
   // 「少说话」= 引擎 quiet 预设（speak_every=0）。点击后先乐观显示，等 config 事件回来再对齐。
   const [pending, setPending] = useState<'quiet' | 'chatty' | null>(null);
@@ -91,7 +95,7 @@ export default function TopBar({
       />
       <span className="onair">ON AIR</span>
       {paused && <span className="paused-tag">已暂停</span>}
-      <span className="show">《夜航船》· 阿哲 &amp; 小满 · 成都</span>
+      <span className="show">《{persona.show}》· {hosts.length > 0 ? hosts.map((h) => h.name).join(' & ') : '阿哲 & 小满'} · {persona.city}</span>
       <span className="spacer" />
 
       <span className={`conn conn-${meta.cls}`} title={statusDetail}>

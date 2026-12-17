@@ -58,6 +58,10 @@ function normalizeSummary(d: Partial<ConfigSummary> | null | undefined): ConfigS
     },
     hosts: Array.isArray(d?.hosts) ? d!.hosts : [],
     music_dirs: Array.isArray(d?.music_dirs) ? d!.music_dirs : [],
+    persona: {
+      show: typeof d?.persona?.show === 'string' ? d.persona.show : '',
+      city: typeof d?.persona?.city === 'string' ? d.persona.city : '',
+    },
     letters: {
       every: typeof d?.letters?.every === 'number' ? d.letters.every : 4,
       auto_generate: d?.letters?.auto_generate === true,
@@ -149,6 +153,24 @@ export default function SettingsPage({
   const [ttsResult, setTtsResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
   const refreshTimerRef = useRef<number | undefined>(undefined);
+
+  // 节目名 / 城市：初始值来自 config_summary.persona，只在首次读到摘要时填一次
+  const [showName, setShowName] = useState('');
+  const [cityName, setCityName] = useState('');
+  const personaInitRef = useRef(false);
+  useEffect(() => {
+    if (!summary || personaInitRef.current) return;
+    personaInitRef.current = true;
+    setShowName(summary.persona.show);
+    setCityName(summary.persona.city);
+  }, [summary]);
+
+  const savePersona = () => {
+    const ok = send('set_config', {
+      persona: { show: showName.trim(), city: cityName.trim() },
+    });
+    if (ok) toast('节目信息已保存');
+  };
 
   const loadSummary = useCallback(async () => {
     try {
@@ -265,6 +287,43 @@ export default function SettingsPage({
 
       <section className="card">
         <h4 className="sec-title">
+          节目
+          <span className="sec-note">
+            {summary && (summary.persona.show || summary.persona.city)
+              ? `${summary.persona.show || '—'} · ${summary.persona.city || '—'}`
+              : ''}
+          </span>
+        </h4>
+        {summary ? (
+          <div className="field-row">
+            <input
+              type="text"
+              value={showName}
+              onChange={(e) => setShowName(e.target.value)}
+              aria-label="节目名"
+              placeholder="节目名，例如 夜航船"
+              spellCheck={false}
+            />
+            <input
+              type="text"
+              value={cityName}
+              onChange={(e) => setCityName(e.target.value)}
+              aria-label="城市"
+              placeholder="城市，例如 成都"
+              spellCheck={false}
+            />
+            <button type="button" className="btn primary" onClick={savePersona} disabled={!connected}>
+              保存
+            </button>
+          </div>
+        ) : (
+          <div className="hint">{noSummaryHint}</div>
+        )}
+        <div className="hint">节目名与城市会写进主持人台词，并落盘到 settings.json。</div>
+      </section>
+
+      <section className="card">
+        <h4 className="sec-title">
           大模型（写词）
           <span className="sec-note">
             {summary ? (summary.llm.key_set ? '密钥已配置' : '密钥未配置') : ''}
@@ -375,6 +434,10 @@ export default function SettingsPage({
             })}
           </>
         ) : null}
+
+        <div className="hint">
+          本地 GPU 引擎需自己跑一个 OpenAI 兼容的语音服务（/v1/audio/speech），在 config.toml 的 [tts.local_gpu] 配 base_url。
+        </div>
 
         <div className="field-row" style={{ marginTop: 10 }}>
           <button type="button" className="btn" onClick={() => void testTts()} disabled={ttsBusy || !connected}>

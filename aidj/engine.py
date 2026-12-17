@@ -365,6 +365,14 @@ class Radio:
         if "letter_every" in patch:
             self.cfg.letters.every = int(patch["letter_every"])
             applied["letter_every"] = patch["letter_every"]
+        if "persona" in patch and isinstance(patch["persona"], dict):
+            changed = {}
+            for k in ("show", "city", "name"):
+                if k in patch["persona"] and patch["persona"][k]:
+                    setattr(self.cfg.persona, k, str(patch["persona"][k]))
+                    changed[k] = str(patch["persona"][k])
+            if changed:
+                applied["persona"] = changed
         if "tts_engine" in patch:
             from .tts_providers import build_engine
             name = str(patch["tts_engine"])
@@ -397,6 +405,8 @@ class Radio:
             patch["host_voices"].update(applied["hosts"])
         if "voice_id" in applied:
             patch["host_voices"]["0"] = applied["voice_id"]
+        if "persona" in applied:
+            patch["persona"] = dict(applied["persona"])
         if not any(patch.values()):
             return
         config_mod.save_overrides(self.cfg, patch)
@@ -416,6 +426,7 @@ class Radio:
             "queue": self.queue_snapshot(),
             "hosts": [{"name": h.get("name"), "voice_id": h.get("voice_id", "")} for h in self.hosts],
             "volume": self.volume, "muted": self.muted,
+            "persona": {"show": self.cfg.persona.show, "city": self.cfg.persona.city, "name": self.cfg.persona.name},
             "config": {"speak_every": self.cfg.radio.speak_every, "long_every": self.cfg.radio.long_every,
                        "crossfade": self.cfg.radio.crossfade, "duck_db": self.cfg.radio.duck_db,
                        "emotion_tags": self.cfg.radio.emotion_tags, "mode": self.cfg.radio.mode,
@@ -463,9 +474,38 @@ class Radio:
             key = os.path.normcase(os.path.abspath(d)).rstrip("\\/")
             cnt = sum(1 for p in norm if p.startswith(key))
             dirs.append({"path": d, "count": cnt, "exists": os.path.isdir(d)})
+        tracks = [{"path": t.path, "title": t.title, "artist": t.artist, "album": t.album,
+                   "duration": round(float(t.duration or 0), 1)} for t in self.all_tracks[:500]]
         return {"count": len(self.all_tracks),
                 "total_seconds": round(sum(float(t.duration or 0) for t in self.all_tracks), 1),
-                "dirs": dirs}
+                "dirs": dirs, "tracks": tracks}
+
+    def quick_cart(self, cart_id: str) -> dict:
+        """立刻在音乐上叠一句台标 / 报时 / 致谢（TTS 合成 + duck，不打断歌曲）。"""
+        defaults = {
+            "ident": "这里是《{show}》，我是{host}，陪你听歌。",
+            "hour": "现在是{hour}点整，这里是《{show}》。",
+            "thanks": "谢谢你听到这里，《{show}》继续陪你。",
+        }
+        custom = self.cfg.raw.get("carts") or {}
+        if isinstance(custom, dict):
+            defaults.update({k: str(v) for k, v in custom.items() if v})
+        if cart_id not in defaults:
+            raise ValueError(f"未知的台标 id：{cart_id}（可选：{', '.join(defaults)}）")
+        text = defaults[cart_id].format(
+            show=self.cfg.persona.show, host=self.cfg.persona.name,
+            city=self.cfg.persona.city, hour=datetime.datetime.now().hour)
+        mono = self.tts.synth(text)
+        audio = np.stack([mono, mono], axis=1)
+        at = self._pos + int(0.05 * self.sr)
+        clip = Clip(audio, at, gain=self.cfg.radio.voice_gain,
+                    fade_in=int(0.02 * self.sr), fade_out=int(0.05 * self.sr),
+                    kind="voice", tag="台标")
+        with self.lock:
+            self.mix.add(clip)
+            self._line_queue.append((at, self.cfg.persona.name, text))
+            self._line_queue.sort(key=lambda x: x[0])
+        return {"ok": True, "text": text, "duration": round(len(mono) / self.sr, 2)}
 
     def rescan(self) -> dict:
         from .library import scan_many

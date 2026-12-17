@@ -400,6 +400,15 @@ code {
   min-width: 0;
 }
 
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn:disabled:hover {
+  background: transparent;
+}
+
 .btn.play {
   width: 48px;
   height: 48px;
@@ -548,7 +557,8 @@ code {
 /* 表单控件 */
 
 select,
-input[type='text'] {
+input[type='text'],
+input[type='password'] {
   background: color-mix(in srgb, var(--foreground) 3%, transparent);
   color: var(--foreground);
   border: 1px solid var(--border);
@@ -588,6 +598,7 @@ textarea {
 
 select:focus,
 input[type='text']:focus,
+input[type='password']:focus,
 textarea:focus {
   outline: none;
   border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
@@ -1419,6 +1430,80 @@ input[type='range'] {
   font-size: 11px;
   color: var(--accent);
   cursor: pointer;
+}
+
+/* ------------------------------ 首次配置弹窗 ------------------------------ */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, #05070b 62%, transparent);
+  backdrop-filter: blur(3px);
+}
+
+.modal-card {
+  width: min(480px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px 20px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  animation: toast-in 180ms ease-out both;
+}
+
+.field-label {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  margin-top: 4px;
+}
+
+.field-label + input {
+  margin-top: -4px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* ------------------------------- 曲目列表 ------------------------------- */
+
+.track-search {
+  max-width: 240px;
+}
+
+.track-list {
+  max-height: 440px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground) 16%, transparent) transparent;
+}
+
+.track-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.track-list::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--foreground) 14%, transparent);
+  border-radius: 999px;
+}
+
+.vrow .track-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* -------------------------------- 动画 -------------------------------- */

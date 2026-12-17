@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { playBase64Audio, stopAudio } from '../lib/audio';
+import { fmtTime } from '../lib/format';
 import { toast } from '../lib/toast';
-import type { LibraryInfo, RequestFn } from '../types';
+import type { LibraryInfo, LibraryTrack, RequestFn } from '../types';
+
+const MAX_RENDERED_TRACKS = 200;
 
 interface LibraryPageProps {
   request: RequestFn;
@@ -8,8 +12,32 @@ interface LibraryPageProps {
   libraryVersion: number;
 }
 
+interface TrackPreviewAck {
+  mime: string;
+  audio_base64: string;
+  duration: number;
+}
+
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+function normalizeInfo(data: Partial<LibraryInfo> | null | undefined): LibraryInfo {
+  const tracks: LibraryTrack[] = Array.isArray(data?.tracks)
+    ? data!.tracks.map((t) => ({
+        path: typeof t?.path === 'string' ? t.path : '',
+        title: typeof t?.title === 'string' ? t.title : '',
+        artist: typeof t?.artist === 'string' ? t.artist : '',
+        album: typeof t?.album === 'string' ? t.album : undefined,
+        duration: typeof t?.duration === 'number' && Number.isFinite(t.duration) ? t.duration : 0,
+      }))
+    : [];
+  return {
+    count: typeof data?.count === 'number' ? data.count : 0,
+    total_seconds: typeof data?.total_seconds === 'number' ? data.total_seconds : 0,
+    dirs: Array.isArray(data?.dirs) ? data.dirs : [],
+    tracks,
+  };
 }
 
 export default function LibraryPage({ request, libraryVersion }: LibraryPageProps) {
@@ -18,15 +46,23 @@ export default function LibraryPage({ request, libraryVersion }: LibraryPageProp
   const [busy, setBusy] = useState<'rescan' | 'add' | 'remove' | null>(null);
   const [adding, setAdding] = useState(false);
   const [addPath, setAddPath] = useState('');
+  const [query, setQuery] = useState('');
+  const [playingPath, setPlayingPath] = useState<string | null>(null);
+  const [previewingPath, setPreviewingPath] = useState<string | null>(null);
+  const playingRef = useRef<string | null>(null);
+  playingRef.current = playingPath;
+
+  useEffect(
+    () => () => {
+      stopAudio();
+    },
+    [],
+  );
 
   const load = useCallback(async () => {
     try {
       const data = await request<LibraryInfo>('library_info');
-      setInfo({
-        count: typeof data?.count === 'number' ? data.count : 0,
-        total_seconds: typeof data?.total_seconds === 'number' ? data.total_seconds : 0,
-        dirs: Array.isArray(data?.dirs) ? data.dirs : [],
-      });
+      setInfo(normalizeInfo(data));
       setLoadError(null);
     } catch (e) {
       setLoadError(errText(e));
@@ -39,11 +75,7 @@ export default function LibraryPage({ request, libraryVersion }: LibraryPageProp
 
   const applyInfo = (data: LibraryInfo | null | undefined) => {
     if (!data) return;
-    setInfo({
-      count: typeof data.count === 'number' ? data.count : 0,
-      total_seconds: typeof data.total_seconds === 'number' ? data.total_seconds : 0,
-      dirs: Array.isArray(data.dirs) ? data.dirs : [],
-    });
+    setInfo(normalizeInfo(data));
     setLoadError(null);
   };
 
@@ -92,6 +124,42 @@ export default function LibraryPage({ request, libraryVersion }: LibraryPageProp
       setBusy(null);
     }
   };
+
+  const preview = async (path: string) => {
+    if (playingRef.current === path) {
+      stopAudio();
+      setPlayingPath(null);
+      return;
+    }
+    stopAudio();
+    setPlayingPath(null);
+    setPreviewingPath(path);
+    try {
+      const data = await request<TrackPreviewAck>('track_preview', { path });
+      if (!data || !data.audio_base64) throw new Error('引擎没有返回音频');
+      const ok = playBase64Audio(data.mime || 'audio/wav', data.audio_base64, () => {
+        if (playingRef.current === path) setPlayingPath(null);
+      });
+      if (!ok) throw new Error('无法播放返回的音频');
+      setPlayingPath(path);
+    } catch (e) {
+      toast(`试听失败：${errText(e)}`, 'warn');
+    } finally {
+      setPreviewingPath((p) => (p === path ? null : p));
+    }
+  };
+
+  const tracks = info?.tracks ?? [];
+  const keyword = query.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    if (!keyword) return tracks;
+    return tracks.filter(
+      (t) =>
+        (t.title || '').toLowerCase().includes(keyword) ||
+        (t.artist || '').toLowerCase().includes(keyword),
+    );
+  }, [tracks, keyword]);
+  const shown = filtered.slice(0, MAX_RENDERED_TRACKS);
 
   const hours = info ? info.total_seconds / 3600 : 0;
   const summaryText = info
@@ -184,13 +252,66 @@ export default function LibraryPage({ request, libraryVersion }: LibraryPageProp
       </section>
 
       <section className="card">
-        <div className="queue-head">
-          <span className="meta-line">逐曲明细与筛选：后续版本</span>
+        <div className="queue-head row" style={{ marginBottom: 8 }}>
+          <h4 className="sec-title" style={{ margin: 0 }}>
+            曲目
+            <span className="sec-note">
+              {tracks.length > 0
+                ? keyword
+                  ? `筛选出 ${filtered.length} / ${tracks.length} 首`
+                  : `共 ${tracks.length} 首`
+                : ''}
+            </span>
+          </h4>
+          <span className="spacer" />
+          <input
+            type="text"
+            className="track-search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="按歌名 / 歌手筛选…"
+            aria-label="筛选曲目"
+            spellCheck={false}
+          />
         </div>
-        <div className="hint">
-          当前控制面只返回库级统计（{info ? `${info.count} 首 / ${hours.toFixed(1)} 小时` : '…'}）与目录列表；
-          逐曲列表、筛选标签和单曲试听（track_preview）会在后续版本接入。
-        </div>
+
+        {!info ? (
+          <div className="hint">{loadError ? `读取曲库失败：${loadError}` : '正在读取曲库…'}</div>
+        ) : tracks.length === 0 ? (
+          <div className="hint">曲库里还没有曲目。先添加音乐目录并扫描。</div>
+        ) : filtered.length === 0 ? (
+          <div className="hint">没有匹配「{query.trim()}」的曲目。</div>
+        ) : (
+          <>
+            <div className="track-list">
+              {shown.map((t) => {
+                const playing = playingPath === t.path;
+                const previewing = previewingPath === t.path;
+                return (
+                  <div className="vrow" key={t.path}>
+                    <span className="vname track-title" title={t.title || t.path}>
+                      {t.title || '未知曲目'}
+                    </span>
+                    <span className="vdesc">· {t.artist || '未知歌手'}</span>
+                    <span className="vmeta">{fmtTime(t.duration)}</span>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => void preview(t.path)}
+                      disabled={previewingPath !== null && !previewing && !playing}
+                      title={playing ? '停止试听' : `试听前 12 秒：${t.path}`}
+                    >
+                      {playing ? '停止' : previewing ? '合成中…' : '试听'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            {filtered.length > MAX_RENDERED_TRACKS ? (
+              <div className="hint">仅显示前 200 条，可输入关键字过滤</div>
+            ) : null}
+          </>
+        )}
       </section>
     </div>
   );

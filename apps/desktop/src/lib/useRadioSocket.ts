@@ -6,6 +6,7 @@ import {
   type HostInfo,
   type Letter,
   type LibraryInfo,
+  type LibraryTrack,
   type ProgressInfo,
   type QueueItem,
   type RadioConfig,
@@ -46,6 +47,7 @@ export interface RadioSocket {
   lines: DialogLine[];
   config: RadioConfig;
   hosts: HostInfo[];
+  persona: { show: string; city: string };
   engineError: EngineError | null;
   clearEngineError: () => void;
   send: SendFn;
@@ -62,6 +64,8 @@ export interface RadioSocket {
   lettersPending: number;
   /** 每次 letters_changed +1 */
   lettersVersion: number;
+  /** 正在后台导出节目（export_show 已受理、尚未收到 export_done / export_failed） */
+  exporting: boolean;
 }
 
 const MAX_LINES = 50;
@@ -94,6 +98,7 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
   const [lines, setLines] = useState<DialogLine[]>([]);
   const [config, setConfig] = useState<RadioConfig>(DEFAULT_CONFIG);
   const [hosts, setHosts] = useState<HostInfo[]>([]);
+  const [persona, setPersona] = useState<{ show: string; city: string }>({ show: '夜航船', city: '成都' });
   const [engineError, setEngineError] = useState<EngineError | null>(null);
   const [volume, setVolume] = useState(DEFAULT_VOLUME);
   const [muted, setMuted] = useState(false);
@@ -102,6 +107,7 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
   const [letters, setLetters] = useState<Letter[]>([]);
   const [lettersPending, setLettersPending] = useState(0);
   const [lettersVersion, setLettersVersion] = useState(0);
+  const [exporting, setExporting] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const authedRef = useRef(false);
@@ -146,7 +152,11 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
       }
       return new Promise<T>((resolve, reject) => {
         const entry: PendingAck = {
-          resolve: resolve as (value: unknown) => void,
+          resolve: (value: unknown) => {
+            // export_show 受理后进入导出中状态，等 export_done / export_failed 清掉
+            if (cmd === 'export_show') setExporting(true);
+            (resolve as (v: unknown) => void)(value);
+          },
           reject,
           timer: 0,
         };
@@ -215,11 +225,21 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
     };
 
     const applyLibrary = (d: Record<string, unknown>) => {
-      if (typeof d.count === 'number' || Array.isArray(d.dirs)) {
+      if (typeof d.count === 'number' || Array.isArray(d.dirs) || Array.isArray(d.tracks)) {
+        const tracks: LibraryTrack[] = Array.isArray(d.tracks)
+          ? (d.tracks as LibraryTrack[]).map((t) => ({
+              path: str(t?.path),
+              title: str(t?.title),
+              artist: str(t?.artist),
+              album: typeof t?.album === 'string' ? t.album : undefined,
+              duration: num(t?.duration, 0),
+            }))
+          : [];
         setLibraryState({
           count: num(d.count, 0),
           total_seconds: num(d.total_seconds, 0),
           dirs: Array.isArray(d.dirs) ? (d.dirs as LibraryInfo['dirs']) : [],
+          tracks,
         });
       }
       setLibraryVersion((v) => v + 1);
@@ -230,6 +250,10 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
       if (typeof snap.running === 'boolean') setRunning(snap.running);
       if (snap.config) applyConfig(snap.config);
       if (Array.isArray(snap.hosts) && snap.hosts.length > 0) setHosts(snap.hosts);
+      if (snap.persona && typeof snap.persona === 'object') {
+        const p = snap.persona as { show?: unknown; city?: unknown };
+        setPersona({ show: str(p.show, '夜航船'), city: str(p.city, '成都') });
+      }
       if (Array.isArray(snap.queue)) setQueue(snap.queue.slice(0, MAX_QUEUE));
       if (typeof snap.volume === 'number' || typeof snap.muted === 'boolean') applyVolume(snap);
       if (snap.track && snap.track.title) {
@@ -295,6 +319,10 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
         }
         case 'config': {
           applyConfig(d.applied as Partial<RadioConfig> | undefined);
+          const ap = (d.applied as { persona?: { show?: unknown; city?: unknown } } | undefined)?.persona;
+          if (ap) {
+            setPersona((prev) => ({ show: str(ap.show, prev.show), city: str(ap.city, prev.city) }));
+          }
           break;
         }
         case 'volume': {
@@ -307,6 +335,16 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
         }
         case 'letters_changed': {
           applyLetters(d);
+          break;
+        }
+        case 'export_done': {
+          setExporting(false);
+          toast(`节目已导出：${str(d.path, '未知路径')}`);
+          break;
+        }
+        case 'export_failed': {
+          setExporting(false);
+          toast(`节目导出失败：${str(d.error, '未知错误')}`, 'warn');
           break;
         }
         case 'paused':
@@ -473,6 +511,7 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
     lines,
     config,
     hosts,
+    persona,
     engineError,
     clearEngineError,
     send,
@@ -484,5 +523,6 @@ export function useRadioSocket({ ws, token }: ConnectParams): RadioSocket {
     letters,
     lettersPending,
     lettersVersion,
+    exporting,
   };
 }

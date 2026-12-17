@@ -354,12 +354,49 @@ class AutoEngine(BaseEngine):
         return self._local().synth(text)
 
 
+class LocalGPUEngine(BaseEngine):
+    """本地显卡部署的开源 TTS（OpenAI 兼容 /v1/audio/speech 接口）。
+
+    适配自带 OpenAI 兼容服务的本地推理（CosyVoice2 / GPT-SoVITS / Fish Speech / IndexTTS2 等）：
+    模型权重与推理进程由用户自己起（例如 http://127.0.0.1:9880），AIDJ 只做 HTTP 客户端。
+    配置 [tts.local_gpu]：base_url（默认 http://127.0.0.1:9880）、api_key（可空）、
+    model（默认 "tts-1"）、voice（默认 "default"，部分服务用它选参考音色）、speed（默认 1.0）。
+    """
+    name = "local_gpu"
+    label = "本地 GPU（OpenAI 兼容 /v1/audio/speech）"
+    supports_tags = False
+
+    def __init__(self, cfg: Config):
+        c = (cfg.raw.get("tts", {}).get("local_gpu", {}) or {})
+        self.base = str(c.get("base_url") or "http://127.0.0.1:9880").rstrip("/")
+        self.key = str(c.get("api_key") or "")
+        self.model = str(c.get("model") or "tts-1")
+        self.voice = str(c.get("voice") or "default")
+        self.speed = float(c.get("speed") or 1.0)
+        self.label = f"本地 GPU（{self.base} · {self.voice}）"
+
+    def synth(self, text: str) -> np.ndarray:
+        headers = {"Content-Type": "application/json"}
+        if self.key:
+            headers["Authorization"] = f"Bearer {self.key}"
+        r = requests.post(
+            f"{self.base}/v1/audio/speech", headers=headers,
+            json={"model": self.model, "input": text, "voice": self.voice,
+                  "speed": self.speed, "response_format": "wav"},
+            timeout=TIMEOUT,
+        )
+        if r.status_code != 200:
+            raise RuntimeError(f"local_gpu HTTP {r.status_code}: {r.text[:160]}")
+        return _norm(_decode_bytes(r.content, ".wav"))
+
+
 REGISTRY: dict[str, type[BaseEngine]] = {
     "auto": AutoEngine,
     "kokoro": KokoroEngine,
     "sapi": SapiEngine,
     "edge": EdgeEngine,
     "openai": OpenAIEngine,
+    "local_gpu": LocalGPUEngine,
     "volc": VolcEngine,
     "volc3": Volc3Engine,
     "minimax": MiniMaxEngine,
@@ -378,7 +415,7 @@ def build_engine(name: str, cfg: Config) -> BaseEngine:
 def configured(cfg: Config) -> list[str]:
     """哪些引擎当前有凭据/可用，bench 用来决定默认跑哪几个。"""
     tts_raw = cfg.raw.get("tts", {}) or {}
-    out = ["kokoro", "sapi", "edge"]
+    out = ["kokoro", "sapi", "edge", "local_gpu"]
     for name in ("openai", "volc", "volc3", "minimax", "dashscope", "azure"):
         c = tts_raw.get(name, {}) or {}
         if c.get("api_key") or (name == "volc" and c.get("appid") and c.get("access_token")):

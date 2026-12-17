@@ -17,6 +17,7 @@ import json
 import os
 import secrets
 import sys
+import threading
 import time
 import wave
 
@@ -73,6 +74,23 @@ def build_config_summary(radio) -> dict:
                   "emotion_tags": cfg.radio.emotion_tags, "mode": cfg.radio.mode,
                   "letter_every": cfg.letters.every},
         "volume": radio.volume, "muted": radio.muted,
+        "persona": {"show": cfg.persona.show, "city": cfg.persona.city},
+    }
+
+
+def build_setup_status(radio) -> dict:
+    """首次配置 / 密钥状态摘要（只回布尔，不回 key）。"""
+    cfg = radio.cfg
+    from . import config as config_mod
+    volc3_key = ((cfg.raw.get("tts", {}) or {}).get("volc3", {}) or {}).get("api_key") or ""
+    return {
+        "ready": bool(cfg.llm.api_key),
+        "has_llm_key": bool(cfg.llm.api_key),
+        "has_volc3_key": bool(volc3_key),
+        "llm_base_url": cfg.llm.base_url,
+        "llm_model": cfg.llm.model,
+        "config_path": cfg.path,
+        "secrets_path": str(config_mod.secrets_path(cfg)),
     }
 
 
@@ -161,6 +179,14 @@ class Hub:
             return self._letters_clear()
         if cmd == "letters_play":
             return self._letters_play(payload or {})
+        if cmd == "setup_status":
+            return build_setup_status(r)
+        if cmd == "save_secrets":
+            return self._save_secrets(payload or {})
+        if cmd == "export_show":
+            return self._export_show(payload or {})
+        if cmd == "quick_cart":
+            return r.quick_cart(str((payload or {}).get("id", "ident")))
         if cmd == "shutdown":
             if self.on_shutdown:
                 self.loop.call_soon(self.on_shutdown)
@@ -273,6 +299,53 @@ class Hub:
         self._box().save([])
         self.radio.emit("letters_changed", letters=[], pending=0)
         return {"letters": [], "pending": 0}
+
+    def _save_secrets(self, payload: dict) -> dict:
+        r = self.radio
+        from . import config as config_mod
+        from .llm import DJWriter
+        from .tts_providers import build_engine
+        keys = ("llm_api_key", "llm_base_url", "llm_model", "volc3_api_key")
+        updates = {k: str(payload.get(k) or "").strip() for k in keys}
+        config_mod.save_secrets(r.cfg, updates)
+        # 重新读一遍 secrets.toml → 更新内存里的 cfg（保持同一个 cfg 对象，writer/writer.cfg 都指向它）
+        fresh = config_mod.load(r.cfg.path) if r.cfg.path else config_mod.load()
+        r.cfg.llm.api_key = fresh.llm.api_key
+        r.cfg.llm.base_url = fresh.llm.base_url
+        r.cfg.llm.model = fresh.llm.model
+        r.cfg.raw = fresh.raw
+        try:
+            r.writer.client = DJWriter(r.cfg, use_tags=getattr(r.writer, "use_tags", False)).client
+        except Exception as exc:
+            print(f"[配置] 重建 LLM 客户端失败：{exc}")
+        try:
+            r.tts = build_engine(r.cfg.tts.engine, r.cfg)
+            if hasattr(r.writer, "use_tags"):
+                r.writer.use_tags = bool(r.cfg.radio.emotion_tags) and bool(getattr(r.tts, "supports_tags", False))
+        except Exception as exc:
+            print(f"[配置] 重建 TTS 失败：{exc}")
+        r.emit("config", applied={"secrets": True})
+        return build_setup_status(r)
+
+    def _export_show(self, payload: dict) -> dict:
+        r = self.radio
+        try:
+            n = int(payload.get("tracks") or 3)
+        except (TypeError, ValueError):
+            n = 3
+        n = max(1, min(10, n))
+
+        def job() -> None:
+            t0 = time.monotonic()
+            try:
+                from .export import export_show
+                path = export_show(r, n)
+                r.emit("export_done", path=str(path), tracks=n, seconds=round(time.monotonic() - t0, 1))
+            except Exception as exc:
+                r.emit("export_failed", error=f"{type(exc).__name__}: {exc}")
+
+        threading.Thread(target=job, daemon=True).start()
+        return {"started": True, "tracks": n}
 
     def _letters_play(self, payload: dict) -> dict:
         r = self.radio

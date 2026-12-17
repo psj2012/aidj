@@ -9,7 +9,7 @@
 
 use std::io::BufReader;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -25,6 +25,8 @@ struct ReadyInfo(Mutex<Option<serde_json::Value>>);
 
 static EXITING: AtomicBool = AtomicBool::new(false);
 static MONITOR_STARTED: AtomicBool = AtomicBool::new(false);
+/// 连续重启次数（拿到 READY 后归零）：短时间内反复崩溃时退避，避免疯狂拉起
+static RESTART_COUNT: AtomicU32 = AtomicU32::new(0);
 
 /// 从 src-tauri 往上找含 aidj/engine.py 的仓库根（开发态用）。
 fn repo_root() -> Option<String> {
@@ -179,6 +181,7 @@ fn attach_and_store(app: &tauri::AppHandle, mut child: Child) {
                 eprintln!("[engine] {line}");
                 if let Some(rest) = line.strip_prefix("READY ") {
                     if let Ok(v) = serde_json::from_str::<serde_json::Value>(rest) {
+                        RESTART_COUNT.store(0, Ordering::SeqCst);
                         if let Some(st) = app2.try_state::<ReadyInfo>() {
                             *st.0.lock().unwrap() = Some(v.clone());
                         }
@@ -216,19 +219,22 @@ fn ensure_monitor(app: &tauri::AppHandle) {
         if EXITING.load(Ordering::SeqCst) {
             return;
         }
-        let exited = match app.try_state::<EngineChild>() {
+        let exit_status = match app.try_state::<EngineChild>() {
             Some(st) => {
                 let mut g = st.0.lock().unwrap();
                 match g.as_mut() {
-                    Some(c) => matches!(c.try_wait(), Ok(Some(_))),
-                    None => false,
+                    Some(c) => match c.try_wait() {
+                        Ok(Some(s)) => Some(s),
+                        _ => None,
+                    },
+                    None => None,
                 }
             }
-            None => false,
+            None => None,
         };
-        if !exited {
+        let Some(status) = exit_status else {
             continue;
-        }
+        };
         if let Some(st) = app.try_state::<EngineChild>() {
             *st.0.lock().unwrap() = None;
         }
@@ -238,9 +244,12 @@ fn ensure_monitor(app: &tauri::AppHandle) {
         if EXITING.load(Ordering::SeqCst) {
             return;
         }
-        eprintln!("[aidj] 引擎意外退出，自动重启");
+        let n = RESTART_COUNT.fetch_add(1, Ordering::SeqCst) + 1;
+        eprintln!("[aidj] 引擎意外退出（{status}，第 {n} 次），自动重启");
         let _ = app.emit("engine-restarting", ());
-        std::thread::sleep(Duration::from_millis(800));
+        // 连续崩溃就退避：第 3 次起多等 3 秒
+        let wait_ms = if n >= 3 { 3800 } else { 800 };
+        std::thread::sleep(Duration::from_millis(wait_ms));
         if EXITING.load(Ordering::SeqCst) {
             return;
         }

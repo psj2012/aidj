@@ -204,6 +204,73 @@ def save_overrides(cfg: Config, patch: dict) -> dict:
     return cur
 
 
+def secrets_path(cfg: Config) -> Path:
+    base = Path(cfg.path).parent if cfg.path else Path(__file__).resolve().parent.parent
+    return base / "secrets.toml"
+
+
+def _toml_value(v) -> str:
+    import json as _json
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    return _json.dumps(str(v), ensure_ascii=False)
+
+
+def save_secrets(cfg: Config, updates: dict) -> Path:
+    """把首次配置表单里的密钥合并写入 secrets.toml（[llm] / [tts.volc3]）。
+
+    updates 里为空/None 的字段忽略；已有其它字段原样保留（用 tomllib 读、手写回）。
+    """
+    sp = secrets_path(cfg)
+    cur: dict = {}
+    if sp.is_file():
+        try:
+            cur = tomllib.loads(sp.read_text(encoding="utf-8"))
+        except Exception:
+            cur = {}
+    if updates.get("llm_api_key"):
+        cur.setdefault("llm", {})["api_key"] = str(updates["llm_api_key"])
+    if updates.get("llm_base_url"):
+        cur.setdefault("llm", {})["base_url"] = str(updates["llm_base_url"])
+    if updates.get("llm_model"):
+        cur.setdefault("llm", {})["model"] = str(updates["llm_model"])
+    if updates.get("volc3_api_key"):
+        cur.setdefault("tts", {}).setdefault("volc3", {})["api_key"] = str(updates["volc3_api_key"])
+    lines: list[str] = []
+    llm = cur.get("llm") or {}
+    if llm:
+        lines.append("[llm]")
+        lines.extend(f"{k} = {_toml_value(v)}" for k, v in llm.items())
+        lines.append("")
+    tts = cur.get("tts") or {}
+    scalars = {k: v for k, v in tts.items() if not isinstance(v, dict)}
+    if scalars:
+        lines.append("[tts]")
+        lines.extend(f"{k} = {_toml_value(v)}" for k, v in scalars.items())
+        lines.append("")
+    for sub, val in tts.items():
+        if isinstance(val, dict):
+            lines.append(f"[tts.{sub}]")
+            lines.extend(f"{k} = {_toml_value(v)}" for k, v in val.items())
+            lines.append("")
+    for k, v in cur.items():
+        if k in ("llm", "tts"):
+            continue
+        if isinstance(v, dict):
+            lines.append(f"[{k}]")
+            lines.extend(f"{kk} = {_toml_value(vv)}" for kk, vv in v.items())
+            lines.append("")
+    sp.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    try:
+        import os
+        sp.chmod(0o600)
+    except Exception:
+        pass
+    return sp
+
+
 def _apply_overrides(cfg: Config, root: Path) -> None:
     fp = root / "settings.json"
     if not fp.is_file():
@@ -219,6 +286,9 @@ def _apply_overrides(cfg: Config, root: Path) -> None:
         for k, v in (ov.get(sec) or {}).items():
             if hasattr(obj, k):
                 setattr(obj, k, v)
+    for k, v in (ov.get("persona") or {}).items():
+        if k in ("show", "city", "name") and v:
+            setattr(cfg.persona, k, str(v))
     eng = (ov.get("tts") or {}).get("engine")
     if eng:
         cfg.tts.engine = str(eng)

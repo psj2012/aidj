@@ -38,11 +38,13 @@
 
 ## 规划（M4 / P1）
 
-- **录音导出（G-09）**：把一段节目录成 mp3（含口播），分享 / 存档。
-- **QuickCart 音效垫片（G-10）**：台标、掌声、开场音效，可绑到「整点」事件一键播。
-- **节目单 / 整点台呼定制（G-11）**：按时段切人设与风格（22:00 后自动切「夜航班」），台呼文案可改。
-- **更多 mixer 参数暴露**：ducking 曲线、淡化时长、限幅阈值给到设置页。
-- **汽水音乐伴播**：SMTC 作为第二个音源，和本地曲库混播（场景②原型见 `D:\Code\qishui_ai_radio_v2.py`）。
+- [x] **录音导出（G-09）**：`export_show {tracks}` 离线渲染当前配置的 N 首节目到 `out/exports/show_*.mp3`（Radio 页面「导出节目」按钮，完成弹 toast）
+- [x] **QuickCart 音效垫片（G-10）最小版**：`quick_cart {ident|hour|thanks}` 立刻在音乐上叠一句台标/报时/致谢（TTS 合成 + duck；文案可用 `[carts]` 自定义）
+- [~] **节目单 / 整点台呼定制（G-11）**：节目名 / 城市（`persona.show/city`）可在设置页改并落盘；按时段切人设、台呼文案还未做
+- [ ] **更多 mixer 参数暴露**：ducking 曲线、淡化时长、限幅阈值给到设置页。
+- [ ] **汽水音乐伴播**：SMTC 作为第二个音源，和本地曲库混播（场景②原型见 `D:\Code\qishui_ai_radio_v2.py`）。
+
+- [x] **首次启动引导**：没 key 时弹窗填 LLM Base URL / API Key / 模型 / 豆包 3.0 Key → `save_secrets` 写入 `secrets.toml` 并热重建 LLM/TTS
 
 **更远（P2，不排期）**：声音克隆 GUI、多主持阵容 / 嘉宾串场、场景模式（工作 / 睡前 / 开车）、播客化导出。
 
@@ -53,10 +55,10 @@
 
 ### 现状
 
-- 引擎注册表在 `aidj/tts_providers.py` 的 `REGISTRY`：`volc3` / `edge` / `kokoro` / `sapi` / `auto` / `openai` / `minimax` / `dashscope` / `azure` / `volc`；
+- 引擎注册表在 `aidj/tts_providers.py` 的 `REGISTRY`：`volc3` / `edge` / `kokoro` / `sapi` / `auto` / `openai` / `local_gpu` / `minimax` / `dashscope` / `azure` / `volc`；
   所有引擎实现同一个接口（`synth(text) -> np.float32`），混音、ducking、预生成都不用动。
 - 切换方式：改 `config.toml` 的 `tts.engine`（或桌面端设置页），换引擎只改一行。
-- 本地目前只有 Kokoro（CPU，RTF ≈ 0.83）；**本地显卡上的开源 TTS 还没接**（选型见 `docs/TTS.md`）。
+- 本地目前有 Kokoro（CPU，RTF ≈ 0.83）；**本地 GPU 接入**：已新增 `local_gpu` 引擎（OpenAI 兼容 `POST /v1/audio/speech`，配置 `[tts.local_gpu]` 的 `base_url/api_key/model/voice/speed`，默认 `http://127.0.0.1:9880`）；把 CosyVoice2 / GPT-SoVITS / Fish Speech / IndexTTS2 等任意带 OpenAI 兼容接口的服务起在本地即可在设置页切过去（具体模型部署未随仓库分发，待补各模型启动示例）。
 
 ### 计划
 

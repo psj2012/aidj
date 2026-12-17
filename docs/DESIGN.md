@@ -262,3 +262,31 @@ radio.snapshot()
 ### `state` 快照新增字段
 
 `snapshot()` 增加 `volume`、`muted`。`hosts` 里每项加 `voice_id`（已有）。
+
+---
+
+## 附录 C：M4 控制面扩展（首次配置 / 本地 GPU TTS / 导出 / QuickCart / 曲目列表）
+
+### 新增命令
+
+| `cmd` | `payload` | ack `data` |
+|---|---|---|
+| `setup_status` | — | `{ready, has_llm_key, has_volc3_key, llm_base_url, llm_model, config_path, secrets_path}`；`ready = has_llm_key`（volc3 key 缺失不阻断，只是会退化到无情感标签/换引擎） |
+| `save_secrets` | `{llm_api_key?, llm_base_url?, llm_model?, volc3_api_key?}` | 同 `setup_status`（写入 `secrets.toml` 后热重建 LLM 客户端与 TTS 引擎；空字符串忽略） |
+| `export_show` | `{tracks?: 3}` | `{started: true, tracks}` —— 后台离线渲染一段节目（当前配置，N 首）到 `out/exports/show_YYYYmmdd_HHMMSS.mp3`（无 ffmpeg 则 `.wav`）；完成后事件 `export_done {path}` / `export_failed {error}` |
+| `quick_cart` | `{id: "ident"|"hour"|"thanks"}` | `{ok: true, text, duration}` —— 立刻在音乐上叠一句台标/整点报时/致谢（TTS 合成，duck 生效，同句推 `dialog_line`） |
+
+### 修改的命令
+
+- `set_config` 新增键：
+  - `persona: {show?, city?}` —— 节目名 / 城市，落盘 `settings.json` 的 `persona`
+  - `tts_engine` 新增可选 `"local_gpu"`：OpenAI 兼容 `/v1/audio/speech`（配置在 `config.toml` 的 `[tts.local_gpu]`：`base_url` 默认 `http://127.0.0.1:9880`、`api_key` 可空、`model` 默认 `tts-1`、`voice` 默认 `default`、`speed` 1.0）
+- `library_info` 新增字段 `tracks: [{path, title, artist, album, duration}]`（当前曲库全量，最多 500 条）
+- `config_summary` 新增 `persona: {show, city}`
+
+### 新增事件
+
+| `event` | `data` |
+|---|---|
+| `export_done` | `{path, tracks, seconds}` |
+| `export_failed` | `{error}` |

@@ -24,9 +24,9 @@ from .mixer import BLOCK, SR, decode_audio, write_wav_float
 from .tts import TARGET_SR, make_tts, wav_bytes
 
 
-def _load_cfg(path: str | None):
+def _load_cfg(path: str | None, require_key: bool = True):
     cfg = config_mod.load(path)
-    if not cfg.llm.api_key:
+    if require_key and not cfg.llm.api_key:
         sys.exit("config.toml 里没有 llm.api_key，先填上再跑。")
     return cfg
 
@@ -172,13 +172,23 @@ def cmd_voice_samples(args) -> None:
 
 def cmd_serve(args) -> None:
     """本地 WebSocket 控制面（桌面 App 的 sidecar 入口）。"""
-    cfg = _load_cfg(args.config)
+    # 首次启动可能还没密钥：serve 不能因为缺 key 就退出，要先把服务起起来让前端弹「首次配置」
+    cfg = _load_cfg(args.config, require_key=False)
     if args.mode:
         cfg.radio.mode = args.mode
     if args.clip:
         cfg.radio.clip = args.clip
     tracks = _tracks(cfg, args)
-    tts = _engine(cfg)
+    try:
+        tts = _engine(cfg)
+    except Exception as exc:
+        # 首次启动可能还没豆包 key：不能因此让引擎起不来（前端要连上才能弹配置窗）
+        print(f"[配置] 当前 TTS 引擎暂不可用（{exc}），先用 edge 兜底")
+        from .tts_providers import build_engine
+        try:
+            tts = build_engine("edge", cfg)
+        except Exception:
+            tts = build_engine("sapi", cfg)
     seq = Sequencer(tracks, cfg.radio.mode, cfg.radio.no_repeat_window)
     radio = Radio(cfg, seq, DJWriter(cfg, use_tags=cfg.radio.emotion_tags and getattr(tts, "supports_tags", False)), tts)
 

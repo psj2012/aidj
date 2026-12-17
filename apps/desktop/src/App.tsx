@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ErrorBar, Toasts } from './components/Feedback';
 import Nav, { type PageKey } from './components/Nav';
+import Onboarding from './components/Onboarding';
 import TopBar from './components/TopBar';
 import { fmtClock } from './lib/format';
 import { applyThemeMode, readThemeMode, saveThemeMode, type ThemeMode } from './lib/theme';
@@ -192,6 +193,8 @@ export default function App() {
         volume={rt.volume}
         muted={rt.muted}
         clock={clock}
+        persona={rt.persona}
+        hosts={rt.hosts}
       />
       <ErrorBar err={rt.engineError} onClose={rt.clearEngineError} />
 
@@ -220,6 +223,8 @@ export default function App() {
           ) : null}
         </main>
       </div>
+
+      <Onboarding request={rt.request} connected={rt.status === 'connected'} />
 
       <Toasts />
     </div>
