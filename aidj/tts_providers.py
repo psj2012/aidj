@@ -69,7 +69,19 @@ class KokoroEngine(BaseEngine):
     label = "Kokoro 82M（本地 CPU）"
 
     def __init__(self, cfg: Config):
-        self.engine = KokoroTTS(cfg.tts)
+        try:
+            self.engine = KokoroTTS(cfg.tts)
+        except ImportError as exc:
+            raise RuntimeError(
+                "本地 CPU 引擎（Kokoro）当前不可用：缺少 sherpa-onnx 依赖（pip install sherpa-onnx）；"
+                "或换用 豆包 3.0 / Windows SAPI / Edge。"
+            ) from exc
+        except Exception as exc:
+            raise RuntimeError(
+                f"本地 CPU 引擎（Kokoro）不可用：{exc}。"
+                "需要把模型放到 config.toml 的 tts.model_dir（见 README 离线 Kokoro 说明）；"
+                "不想下载模型就换用 豆包 3.0 / Windows SAPI。"
+            ) from exc
         self.label = f"Kokoro 82M（本地 CPU，sid={cfg.tts.sid}）"
 
     def synth(self, text: str) -> np.ndarray:
@@ -379,12 +391,18 @@ class LocalGPUEngine(BaseEngine):
         headers = {"Content-Type": "application/json"}
         if self.key:
             headers["Authorization"] = f"Bearer {self.key}"
-        r = requests.post(
-            f"{self.base}/v1/audio/speech", headers=headers,
-            json={"model": self.model, "input": text, "voice": self.voice,
-                  "speed": self.speed, "response_format": "wav"},
-            timeout=TIMEOUT,
-        )
+        try:
+            r = requests.post(
+                f"{self.base}/v1/audio/speech", headers=headers,
+                json={"model": self.model, "input": text, "voice": self.voice,
+                      "speed": self.speed, "response_format": "wav"},
+                timeout=TIMEOUT,
+            )
+        except requests.exceptions.ConnectionError as exc:
+            raise RuntimeError(
+                f"本地 GPU TTS 服务连不上（{self.base}）：请先启动 OpenAI 兼容的语音服务，"
+                "或在 config.toml 的 [tts.local_gpu] 改 base_url"
+            ) from exc
         if r.status_code != 200:
             raise RuntimeError(f"local_gpu HTTP {r.status_code}: {r.text[:160]}")
         return _norm(_decode_bytes(r.content, ".wav"))
@@ -412,10 +430,42 @@ def build_engine(name: str, cfg: Config) -> BaseEngine:
     return cls(cfg)
 
 
+def _has_kokoro_model(cfg: Config) -> bool:
+    d = str(getattr(cfg.tts, "model_dir", "") or "")
+    if not d or not os.path.isdir(d):
+        return False
+    try:
+        return any(name.endswith((".onnx", ".bin")) for name in os.listdir(d))
+    except OSError:
+        return False
+
+
+def local_gpu_base(cfg: Config) -> str:
+    c = (cfg.raw.get("tts", {}) or {}).get("local_gpu", {}) or {}
+    return str(c.get("base_url") or "http://127.0.0.1:9880").rstrip("/")
+
+
+def probe_local_gpu(cfg: Config, timeout: float = 0.8) -> tuple[bool, str]:
+    """本地 GPU TTS 服务是否在线：任何 HTTP 响应（包括 404）都算在线，连接被拒/超时算不在线。"""
+    base = local_gpu_base(cfg)
+    try:
+        requests.get(base + "/v1/models", timeout=timeout)
+        return True, base
+    except requests.exceptions.RequestException:
+        return False, base
+
+
 def configured(cfg: Config) -> list[str]:
-    """哪些引擎当前有凭据/可用，bench 用来决定默认跑哪几个。"""
+    """哪些引擎当前有凭据/可用（UI 只允许点已配置的引擎）。"""
+    import importlib.util
+
     tts_raw = cfg.raw.get("tts", {}) or {}
-    out = ["kokoro", "sapi", "edge", "local_gpu"]
+    out = ["sapi", "edge"]
+    if importlib.util.find_spec("sherpa_onnx") is not None and _has_kokoro_model(cfg):
+        out.append("kokoro")
+    ok, _base = probe_local_gpu(cfg)
+    if ok:
+        out.append("local_gpu")
     for name in ("openai", "volc", "volc3", "minimax", "dashscope", "azure"):
         c = tts_raw.get(name, {}) or {}
         if c.get("api_key") or (name == "volc" and c.get("appid") and c.get("access_token")):

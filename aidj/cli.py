@@ -384,6 +384,7 @@ def main(argv: list[str] | None = None) -> None:
     s.set_defaults(func=cmd_voice_samples)
 
     s = sub.add_parser("serve", help="本地 WebSocket 服务（桌面 App 的 sidecar）")
+    s.add_argument("--config", default=None, help="config.toml 路径（默认自动找）")
     s.add_argument("--dir", action="append", help="音乐目录，可给多次")
     s.add_argument("--mode", choices=["shuffle", "order", "smart"])
     s.add_argument("--port", type=int, default=0, help="0 = 自动挑空闲端口")

@@ -4,7 +4,7 @@ import { fmtTime } from '../lib/format';
 import type { Playback } from '../lib/playback';
 import type { RadioSocket } from '../lib/useRadioSocket';
 import type { VolumeControl } from '../lib/useVolume';
-import { IcMute, IcNext, IcPause, IcPlay, IcSkip, IcVolume } from './icons';
+import { IcMute, IcNext, IcPause, IcPlay, IcVolume } from './icons';
 
 interface PlayerBarProps {
   rt: RadioSocket;
@@ -64,15 +64,7 @@ export default function PlayerBar({ rt, np, vol }: PlayerBarProps) {
         >
           <IcNext />
         </button>
-        <button
-          type="button"
-          className="pbtn"
-          onClick={() => send('skip_talk')}
-          aria-label="跳过这段话"
-          title="跳过这段话（S）"
-        >
-          <IcSkip />
-        </button>
+        {/* 跳过这段话 只在主区控制按钮里保留一个（底栏只留 播放/暂停 + 下一首） */}
       </div>
 
       <div className="pvol">

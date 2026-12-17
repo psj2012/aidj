@@ -152,7 +152,6 @@ export default function SettingsPage({
   const [ttsBusy, setTtsBusy] = useState(false);
   const [ttsResult, setTtsResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [switching, setSwitching] = useState<string | null>(null);
-  const refreshTimerRef = useRef<number | undefined>(undefined);
 
   // 节目名 / 城市：初始值来自 config_summary.persona，只在首次读到摘要时填一次
   const [showName, setShowName] = useState('');
@@ -189,28 +188,25 @@ export default function SettingsPage({
 
   useEffect(
     () => () => {
-      if (refreshTimerRef.current !== undefined) window.clearTimeout(refreshTimerRef.current);
       stopAudio();
     },
     [],
   );
 
-  const switchEngine = (name: string) => {
+  // 等 set_config 的 ack 回来再更新状态：失败时弹具体原因（缺模型/连不上/缺 key），
+  // 并且无论成败都重新拉一次 get_config，避免界面停在旧状态（例如误显示「未配置」）。
+  const switchEngine = async (name: string) => {
+    if (switching !== null) return;
     setSwitching(name);
-    // 切引擎会重建 TTS（可能失败，失败由 ack 的 ok:false 统一弹 toast）
-    const ok = send('set_config', { tts_engine: name });
-    if (!ok) {
-      setSwitching(null);
-      toast('还没连上引擎，切换没有发出去', 'warn');
-      return;
-    }
-    if (refreshTimerRef.current !== undefined) window.clearTimeout(refreshTimerRef.current);
-    // 重建完成后（ack）刷新一次配置摘要
-    refreshTimerRef.current = window.setTimeout(() => {
-      refreshTimerRef.current = undefined;
+    try {
+      await request('set_config', { tts_engine: name });
+      toast('语音引擎已切换');
+    } catch (e) {
+      toast(`切换失败：${errText(e)}`, 'warn');
+    } finally {
       setSwitching(null);
       void loadSummary();
-    }, 1500);
+    }
   };
 
   const testLlm = async () => {
@@ -427,7 +423,7 @@ export default function SettingsPage({
                   {current ? <span className="badge accent">当前</span> : null}
                   {!eng.configured ? <span className="badge fail">未配置</span> : null}
                   <span className="vmeta">
-                    {switching === eng.name ? '切换中…' : current ? '使用中' : eng.configured ? '点击切换' : '缺密钥'}
+                    {switching === eng.name ? '切换中…' : current ? '使用中' : eng.configured ? '点击切换' : '不可用'}
                   </span>
                 </div>
               );

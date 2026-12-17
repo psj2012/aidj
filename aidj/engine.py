@@ -374,9 +374,18 @@ class Radio:
             if changed:
                 applied["persona"] = changed
         if "tts_engine" in patch:
-            from .tts_providers import build_engine
+            from .tts_providers import build_engine, probe_local_gpu
             name = str(patch["tts_engine"])
-            self.tts = build_engine(name, self.cfg)     # 缺 key/未知引擎会抛异常 → ack ok:false
+            new_tts = build_engine(name, self.cfg)     # 缺 key/未知引擎/缺模型 → 抛异常 → ack ok:false，旧引擎保持不变
+            if name == "local_gpu":
+                ok, base = probe_local_gpu(self.cfg)
+                if not ok:
+                    raise RuntimeError(
+                        f"本地 GPU TTS 服务连不上（{base}）：请先在本机启动 OpenAI 兼容的语音服务"
+                        "（CosyVoice2 / GPT-SoVITS 等，提供 /v1/audio/speech），或在 config.toml 的 "
+                        "[tts.local_gpu] 改 base_url。引擎保持不变，仍用原来的音色。"
+                    )
+            self.tts = new_tts
             self.cfg.tts.engine = name
             applied["tts_engine"] = name
         if hasattr(self.writer, "use_tags"):
