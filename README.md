@@ -211,8 +211,8 @@ cd apps/desktop && npm run tauri dev
 ### 本地 TTS（GPU / CPU）
 
 - **本地 GPU · CosyVoice3 GGUF（audio.cpp 服务，实测 RTX 5080 可用）**
-  - 文件都在 `D:/AIDJ/models/audiocpp/`：`bin_vulkan/audiocpp_server.exe`（Vulkan 版，另有 `bin/` CUDA 版）、`cosyvoice3-q8_0.gguf`（2.26GB）、`server.json`、`voices/azhe.wav|xiaoman.wav` + `prompt_text`（参考音色，用豆包 3.0 合成后克隆）。
-  - 启动服务：双击 `scripts/start_local_gpu_tts.bat`（监听 `http://127.0.0.1:9880`，`/health` `/v1/models` `/v1/audio/speech`）。首次请求加载模型约 11s，之后每句 ~0.8–2s（RTX 5080 Vulkan）。
+  - 文件都在 `D:/AIDJ/models/audiocpp/`：`bin/audiocpp_server.exe`（CUDA 版，cudart DLL 已放齐；`bin_vulkan/` 是 Vulkan 备用版）、`cosyvoice3-q8_0.gguf`（2.26GB）、`server.json`、`voices/azhe.wav|xiaoman.wav` + `prompt_text`（参考音色，用豆包 3.0 合成后克隆）。
+  - 启动服务：双击 `scripts/start_local_gpu_tts.bat`（监听 `http://127.0.0.1:9880`，`/health` `/v1/models` `/v1/audio/speech`）。首次请求加载模型 + CUDA graph warmup 约 35s（Vulkan 版约 11s），之后每句 ~0.6s（RTX 5080）。
   - AIDJ 设置页「语音引擎」→ 选「本地 GPU（OpenAI 兼容 /v1/audio/speech）」；配置在 `config.toml` 的 `[tts.local_gpu]`（base_url / model=cosyvoice3 / voice=azhe 默认）。**双主持双音色**：`[[persona.hosts]]` 里每人有 `local_voice`（阿哲=`azhe`，小满=`xiaoman`），合成时自动切到各自参考音色。服务没起时该项显示「未配置」，强切会被拒绝并提示原因。
 - **本地 CPU · Kokoro 82M（已内置 sidecar）**
   - `sherpa_onnx` 已打进 `aidj-engine.exe`（sidecar 44MB）；模型在 `D:/AIDJ/models/kokoro`（`[tts] model_dir` 指向它）。
