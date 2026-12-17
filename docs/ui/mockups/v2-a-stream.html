@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIDJ · 方向 A — 暗夜流媒体</title>
+<style>
+:root{
+  --bg:#070709;
+  --window:#0C0C0F;
+  --surface:#141418;
+  --surface-2:#1B1B21;
+  --surface-3:#25252D;
+  --border:#2A2A33;
+  --text:#F3F0EB;
+  --muted:#A09CA9;
+  --faint:#6E6B78;
+  --accent:#FF6A45;
+  --accent-2:#F0466F;
+  --accent-3:#7A4DFF;
+  --ok:#3BD97E;
+  --bubble-a:#6FA6FF;
+  --bubble-b:#FF8DB6;
+  --tint-a:rgba(111,166,255,.10);
+  --tint-b:rgba(255,141,182,.10);
+  --page-glow:rgba(255,106,69,.09);
+  --shadow:0 30px 90px rgba(0,0,0,.65);
+  --font:"PingFang SC","MiSans","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono","JetBrains Mono",Consolas,monospace;
+  color-scheme:dark;
+}
+html[data-theme="light"]{
+  --bg:#E9E3DA;
+  --window:#FBF8F3;
+  --surface:#F3EEE6;
+  --surface-2:#EBE4DA;
+  --surface-3:#DCD2C4;
+  --border:#DCD2C4;
+  --text:#1E1A17;
+  --muted:#6F6860;
+  --faint:#9A9288;
+  --accent:#DE4E28;
+  --accent-2:#D02C5A;
+  --accent-3:#6A3DE0;
+  --ok:#149E52;
+  --bubble-a:#2F6FD6;
+  --bubble-b:#C2437A;
+  --tint-a:rgba(47,111,214,.08);
+  --tint-b:rgba(194,67,122,.08);
+  --page-glow:rgba(222,78,40,.12);
+  --shadow:0 30px 80px rgba(70,45,20,.22);
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--text);font-family:var(--font);
+  display:grid;place-items:center;min-height:100vh;overflow:hidden;
+  background-image:radial-gradient(900px 520px at 50% 0%,var(--page-glow),transparent 65%);
+  -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit}
+.app{
+  width:1296px;height:860px;flex:none;background:var(--window);border:1px solid var(--border);
+  border-radius:16px;box-shadow:var(--shadow);display:flex;overflow:hidden;position:relative;
+}
+/* ---------- sidebar ---------- */
+.side{width:204px;flex:none;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:22px 14px 16px}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 22px;font-weight:700;font-size:17px;letter-spacing:.01em}
+.brand .mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent-2) 55%,var(--accent-3));display:grid;place-items:center;color:#fff;box-shadow:0 6px 18px rgba(240,70,111,.32)}
+.brand .mark svg{width:17px;height:17px}
+.brand small{margin-left:auto;font-weight:500;color:var(--faint);font-size:9.5px;letter-spacing:.14em;font-family:var(--mono)}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:11px;padding:9px 10px;border-radius:10px;color:var(--muted);text-decoration:none;font-size:13.5px;transition:background .16s,color .16s}
+.nav a svg{width:18px;height:18px;flex:none}
+.nav a:hover{background:var(--surface-2);color:var(--text)}
+.nav a.active{background:var(--surface-2);color:var(--text);font-weight:600}
+.nav a.active svg{color:var(--accent)}
+.nav a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.rhythm{margin-top:26px;padding:16px 10px 0;border-top:1px solid var(--border)}
+.rhythm h4{margin:0 0 10px;font-size:10px;letter-spacing:.18em;color:var(--faint);font-weight:600;font-family:var(--mono)}
+.rrow{padding:7px 0}
+.rrow .rline{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--muted)}
+.rrow b{color:var(--text);font-family:var(--mono);font-weight:600;font-size:11px}
+.rmeter{height:3px;border-radius:2px;background:var(--surface-3);margin-top:7px;overflow:hidden}
+.rmeter i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--accent-2),var(--accent))}
+.side-foot{margin-top:auto;padding:0 10px;font-size:10.5px;color:var(--faint);line-height:1.7;font-family:var(--mono)}
+.side-foot span{display:block;color:var(--muted);font-family:var(--font);font-size:11px}
+/* ---------- main ---------- */
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{height:58px;flex:none;display:flex;align-items:center;gap:14px;padding:0 22px;border-bottom:1px solid var(--border)}
+.onair{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.15em;color:var(--accent);padding:5px 11px 5px 10px;border:1px solid var(--border);background:var(--surface);border-radius:999px}
+.pulse{position:relative;width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
+.pulse::after{content:"";position:absolute;inset:0;border-radius:50%;background:inherit;animation:ring 2.2s ease-out infinite}
+@keyframes ring{0%{transform:scale(1);opacity:.6}70%,100%{transform:scale(3.4);opacity:0}}
+.program{font-size:13px;color:var(--muted);white-space:nowrap}
+.program b{color:var(--text);font-weight:600}
+.program i{font-style:normal;color:var(--faint);margin:0 6px}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:16px;font-size:12px;color:var(--muted);white-space:nowrap}
+.conn{display:inline-flex;align-items:center;gap:7px}
+.conn i{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.vol{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11.5px}
+.vol svg{width:16px;height:16px}
+.clock{font-family:var(--mono);font-size:12px;color:var(--text);letter-spacing:.04em}
+.theme-btn{width:30px;height:30px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.theme-btn:hover{color:var(--text);background:var(--surface-2);border-color:var(--faint)}
+.theme-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.theme-btn svg{width:15px;height:15px}
+html[data-theme="dark"] .icon-moon{display:block}
+html[data-theme="dark"] .icon-sun{display:none}
+html[data-theme="light"] .icon-moon{display:none}
+html[data-theme="light"] .icon-sun{display:block}
+.body{flex:1;min-height:0;display:flex}
+/* ---------- stage ---------- */
+.stage{flex:1;min-width:0;padding:24px 26px 18px 28px;display:flex;gap:34px;align-items:center;position:relative;overflow:hidden}
+.cover-wrap{position:relative;width:346px;height:346px;flex:none}
+.glow{position:absolute;inset:-46px -30px -34px -16px;background:radial-gradient(closest-side at 44% 46%,rgba(240,70,111,.55),rgba(122,77,255,.30) 56%,transparent 80%);filter:blur(36px);z-index:0}
+html[data-theme="light"] .glow{opacity:.55}
+.vinyl{position:absolute;right:-24px;top:-24px;width:300px;height:300px;border-radius:50%;z-index:1;
+  background:repeating-radial-gradient(circle at 50% 50%,#17171c 0 2px,#0a0a0d 2px 5px);
+  box-shadow:0 22px 54px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.06);}
+.vinyl::after{content:"";position:absolute;inset:35%;border-radius:50%;background:radial-gradient(circle at 50% 50%,var(--accent) 0 16%,#1b1b21 17% 100%);border:1px solid rgba(255,255,255,.14)}
+.cover{position:relative;z-index:2;width:346px;height:346px;border-radius:16px;overflow:hidden;isolation:isolate;
+  box-shadow:0 26px 60px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.08);
+  background:
+    radial-gradient(120% 90% at 16% 10%,#FFB25C 0%,transparent 46%),
+    radial-gradient(100% 100% at 88% 18%,#F0466F 0%,transparent 56%),
+    radial-gradient(120% 120% at 72% 102%,#4B2BB8 0%,transparent 62%),
+    linear-gradient(150deg,#2A0E3A 0%,#160A24 60%,#0B0714 100%);
+}
+.cover::before{content:"";position:absolute;inset:0;z-index:1;
+  background:repeating-radial-gradient(circle at 84% 90%,transparent 0 14px,rgba(255,255,255,.16) 14px 15px,transparent 15px 30px,rgba(255,255,255,.07) 30px 31px);
+  mix-blend-mode:screen;opacity:.75}
+.cover::after{content:"";position:absolute;inset:0;z-index:2;background:linear-gradient(to top,rgba(0,0,0,.6),transparent 48%)}
+.cover .ct{position:absolute;left:22px;top:20px;z-index:3;font-family:var(--mono);font-size:9.5px;letter-spacing:.26em;color:rgba(255,255,255,.78)}
+.cover .cname{position:absolute;left:20px;bottom:46px;z-index:3;font-size:66px;line-height:.9;font-weight:800;font-style:italic;letter-spacing:-.03em;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.45)}
+.cover .cname span{display:block;font-size:10px;font-style:normal;font-weight:600;letter-spacing:.32em;color:rgba(255,255,255,.8);margin-bottom:10px}
+.cover .badge{position:absolute;right:16px;bottom:16px;z-index:3;padding:5px 9px;border-radius:999px;background:rgba(10,8,14,.6);border:1px solid rgba(255,255,255,.2);font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;color:#fff}
+.track{flex:1;min-width:0;padding-top:4px}
+.eyebrow{display:flex;align-items:center;gap:9px;font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;color:var(--accent);font-weight:600}
+.eyebrow::before{content:"";width:18px;height:1px;background:var(--accent);opacity:.75}
+.track h1{margin:14px 0 8px;font-size:40px;line-height:1.04;letter-spacing:-.025em;font-weight:700}
+.track .sub{font-size:15px;color:var(--muted)}
+.track .sub i{font-style:normal;color:var(--faint);margin:0 4px}
+.track .sub em{font-style:normal;color:var(--text);border-bottom:1px solid var(--border);padding-bottom:1px}
+.prog{margin-top:30px}
+.bar{position:relative;height:5px;border-radius:99px;background:var(--surface-3)}
+.bar i{position:absolute;left:0;top:0;bottom:0;width:31%;border-radius:99px;background:linear-gradient(90deg,var(--accent-2),var(--accent))}
+.bar b{position:absolute;left:31%;top:50%;width:11px;height:11px;border-radius:50%;background:var(--text);transform:translate(-50%,-50%);box-shadow:0 0 0 4px var(--tint-b)}
+.times{display:flex;justify-content:space-between;margin-top:9px;font-family:var(--mono);font-size:11px;color:var(--faint)}
+.times .cur{color:var(--text)}
+.controls{display:flex;align-items:center;gap:10px;margin-top:26px;flex-wrap:wrap}
+.btn{height:38px;padding:0 15px;border-radius:99px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-size:12.5px;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;transition:background .15s,border-color .15s,transform .15s,filter .15s;white-space:nowrap}
+.btn:hover{background:var(--surface-2);border-color:var(--faint);transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn svg{width:16px;height:16px;flex:none}
+.btn.play{width:52px;height:52px;padding:0;border:none;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;box-shadow:0 10px 28px rgba(240,70,111,.36)}
+.btn.play:hover{filter:brightness(1.08);background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+.btn.play svg{width:20px;height:20px}
+.btn.icon{width:40px;height:40px;padding:0}
+.btn.skip{color:var(--muted)}
+.btn.skip:hover{color:var(--text)}
+.btn.skip svg{width:14px;height:14px}
+/* ---------- right panel ---------- */
+.panel{width:366px;flex:none;border-left:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;min-height:0}
+.studio{padding:20px 18px 12px;display:flex;flex-direction:column;min-height:0;flex:1}
+.panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.panel-head h2{margin:0;font-size:13.5px;font-weight:600;letter-spacing:.01em}
+.panel-head .tag{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:var(--muted)}
+.panel-head .tag i{width:6px;height:6px;border-radius:50%;background:var(--accent);animation:blink 1.8s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.bubbles{display:flex;flex-direction:column;gap:13px}
+.bub{display:flex;gap:10px;align-items:flex-start}
+.avatar{width:30px;height:30px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;letter-spacing:0}
+.bub.a .avatar{background:linear-gradient(135deg,#5A95FF,#2C63D9)}
+.bub.b .avatar{background:linear-gradient(135deg,#FF9EC2,#E05C90)}
+.bub .name{display:flex;align-items:baseline;gap:8px;margin:1px 0 5px}
+.bub .name b{font-size:12px;font-weight:600}
+.bub .name span{font-family:var(--mono);font-size:9.5px;color:var(--faint)}
+.bubble{padding:10px 13px;border-radius:4px 14px 14px 14px;font-size:13px;line-height:1.68;border:1px solid transparent}
+.bub.a .bubble{background:var(--tint-a);border-color:var(--tint-a)}
+.bub.b .bubble{background:var(--tint-b);border-color:var(--tint-b)}
+.typing{display:inline-flex;gap:4px;align-items:center;padding:11px 14px;border-radius:4px 14px 14px 14px;background:var(--surface-2);border:1px solid var(--surface-3)}
+.typing i{width:4px;height:4px;border-radius:50%;background:var(--faint);animation:blink 1.4s ease-in-out infinite}
+.typing i:nth-child(2){animation-delay:.2s}
+.typing i:nth-child(3){animation-delay:.4s}
+.queue{border-top:1px solid var(--border);padding:14px 18px 18px}
+.qrow{display:flex;align-items:center;gap:12px;padding:8px;margin:0 -8px;border-radius:10px;transition:background .15s;cursor:default}
+.qrow:hover{background:var(--surface-2)}
+.qrow .idx{width:18px;font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+.qrow .qt{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qrow .qa{font-size:11px;color:var(--muted);margin-top:2px}
+.qrow .qd{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+.qrow:first-child .idx{color:var(--accent)}
+/* ---------- bottom player ---------- */
+.player{height:84px;flex:none;border-top:1px solid var(--border);background:var(--surface);display:flex;align-items:center;gap:14px;padding:0 20px}
+.thumb{width:50px;height:50px;border-radius:9px;flex:none;position:relative;overflow:hidden;box-shadow:0 6px 16px rgba(0,0,0,.4);
+  background:radial-gradient(100% 90% at 18% 12%,#FFB25C 0,transparent 48%),radial-gradient(100% 100% at 86% 20%,#F0466F 0,transparent 58%),linear-gradient(150deg,#2A0E3A,#0B0714)}
+.thumb::after{content:"";position:absolute;inset:0;background:repeating-radial-gradient(circle at 80% 88%,transparent 0 5px,rgba(255,255,255,.2) 5px 6px)}
+.pm{width:166px;flex:none;min-width:0}
+.pm b{display:block;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pm span{display:block;font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbar{flex:1;min-width:120px}
+.pbar .bar{height:3px}
+.pbar .times{margin-top:6px;font-size:10px}
+.pctl{display:flex;align-items:center;gap:6px;flex:none}
+.pbtn{width:34px;height:34px;padding:0;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s}
+.pbtn:hover{background:var(--surface-2);color:var(--text)}
+.pbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pbtn svg{width:15px;height:15px}
+.pbtn.main{width:38px;height:38px;background:var(--text);color:var(--window)}
+.pbtn.main:hover{background:var(--text);color:var(--window);filter:brightness(.9)}
+.pbtn.main svg{width:16px;height:16px}
+.pvol{display:flex;align-items:center;gap:9px;flex:none;margin-left:6px;color:var(--muted)}
+.pvol svg{width:16px;height:16px}
+.pvol .vbar{width:74px;height:3px;border-radius:2px;background:var(--surface-3);position:relative}
+.pvol .vbar i{position:absolute;left:0;top:0;bottom:0;width:70%;border-radius:2px;background:var(--text);opacity:.75}
+.pvol .vbar b{position:absolute;left:70%;top:50%;width:9px;height:9px;border-radius:50%;background:var(--text);transform:translate(-50%,-50%)}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <span class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 14a8 8 0 0 1 16 0"/><rect x="3" y="14" width="4" height="6" rx="1.6"/><rect x="17" y="14" width="4" height="6" rx="1.6"/></svg></span>
+      AIDJ <small>V2.0</small>
+    </div>
+    <nav class="nav" aria-label="主导航">
+      <a class="active" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.6"/><path d="M12 3.5v5.9"/></svg>电台</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>主持人</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7.5l8 5.5 8-5.5"/></svg>来信</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14M9.5 5v14M14 6.5l5.5 12"/></svg>曲库</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.4 5.4l1.7 1.7M16.9 16.9l1.7 1.7M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7"/></svg>设置</a>
+    </nav>
+
+    <div class="rhythm">
+      <h4>节奏 / RHYTHM</h4>
+      <div class="rrow"><div class="rline"><span>串场频率</span><b>每1首</b></div><div class="rmeter"><i style="width:30%"></i></div></div>
+      <div class="rrow"><div class="rline"><span>长聊频率</span><b>每3首</b></div><div class="rmeter"><i style="width:55%"></i></div></div>
+      <div class="rrow"><div class="rline"><span>交叉淡化</span><b>3.5s</b></div><div class="rmeter"><i style="width:62%"></i></div></div>
+      <div class="rrow"><div class="rline"><span>说话时压低</span><b>-15dB</b></div><div class="rmeter"><i style="width:78%"></i></div></div>
+    </div>
+
+    <div class="side-foot">23:00 — 02:00<span>夜航船 · 成都</span></div>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <span class="onair"><i class="pulse"></i>ON AIR</span>
+      <span class="program"><b>《夜航船》</b><i>·</i>阿哲 &amp; 小满<i>·</i>成都</span>
+      <div class="top-right">
+        <span class="conn"><i></i>已连接</span>
+        <span class="vol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>70%</span>
+        <span class="clock">01:12</span>
+        <button class="theme-btn" id="theme" type="button" aria-label="切换亮色 / 暗色主题" title="切换主题">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="body">
+      <section class="stage" aria-label="正在播放">
+        <div class="cover-wrap">
+          <div class="glow"></div>
+          <div class="vinyl"></div>
+          <div class="cover" role="img" aria-label="Bad 专辑封面">
+            <div class="ct">MICHAEL JACKSON · 1987</div>
+            <div class="cname"><span>BAD</span>Bad</div>
+            <div class="badge">SIDE A · 01</div>
+          </div>
+        </div>
+
+        <div class="track">
+          <div class="eyebrow">正在播放 · NOW PLAYING</div>
+          <h1>Liberian Girl</h1>
+          <div class="sub">迈克尔·杰克逊 <i>·</i> <em>Bad</em></div>
+
+          <div class="prog">
+            <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="233" aria-valuenow="72" aria-label="播放进度"><i></i><b></b></div>
+            <div class="times"><span class="cur">01:12</span><span>03:53</span></div>
+          </div>
+
+          <div class="controls">
+            <button class="btn play" type="button" aria-label="暂停"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg></button>
+            <button class="btn icon" type="button" aria-label="下一首" title="下一首"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5l10 7-10 7z"/><rect x="17" y="5" width="2.4" height="14" rx="1"/></svg></button>
+            <button class="btn skip" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5l9 7-9 7z"/><rect x="16.5" y="5" width="2.4" height="14" rx="1"/></svg>跳过这段话</button>
+            <button class="btn icon" type="button" aria-label="台标" title="台标"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 14a8 8 0 0 1 16 0"/><rect x="3" y="14" width="4" height="6" rx="1.6"/><rect x="17" y="14" width="4" height="6" rx="1.6"/></svg></button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel">
+        <section class="studio" aria-label="演播室">
+          <div class="panel-head"><h2>演播室</h2><span class="tag"><i></i>对话中</span></div>
+          <div class="bubbles">
+            <div class="bub a">
+              <span class="avatar">哲</span>
+              <div>
+                <div class="name"><b>阿哲</b><span>01:11</span></div>
+                <div class="bubble">凌晨一点十二分，成都的夜航船还亮着灯。</div>
+              </div>
+            </div>
+            <div class="bub b">
+              <span class="avatar">满</span>
+              <div>
+                <div class="name"><b>小满</b><span>01:12</span></div>
+                <div class="bubble">先听一首 Liberian Girl，迈克尔·杰克逊，Bad 专辑里的。</div>
+              </div>
+            </div>
+            <div class="bub a">
+              <span class="avatar">哲</span>
+              <div>
+                <div class="name"><b>阿哲</b><span>01:12</span></div>
+                <div class="bubble">下一首慢慢接上，别急着说话，让歌先走一会儿。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="queue" aria-label="接下来">
+          <div class="panel-head"><h2>接下来</h2><span class="tag">3 首</span></div>
+          <div class="qrow"><span class="idx">01</span><div><div class="qt">Liberian Girl</div><div class="qa">迈克尔·杰克逊</div></div><span class="qd">03:53</span></div>
+          <div class="qrow"><span class="idx">02</span><div><div class="qt">Smooth Criminal</div><div class="qa">迈克尔·杰克逊</div></div><span class="qd">04:17</span></div>
+          <div class="qrow"><span class="idx">03</span><div><div class="qt">夜曲</div><div class="qa">周杰伦</div></div><span class="qd">03:48</span></div>
+        </section>
+      </aside>
+    </div>
+
+    <footer class="player" aria-label="播放控制条">
+      <div class="thumb" aria-hidden="true"></div>
+      <div class="pm"><b>Liberian Girl</b><span>迈克尔·杰克逊 · Bad</span></div>
+      <div class="pbar">
+        <div class="bar"><i></i><b></b></div>
+        <div class="times"><span class="cur">01:12</span><span>03:53</span></div>
+      </div>
+      <div class="pctl">
+        <button class="pbtn main" type="button" aria-label="暂停"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg></button>
+        <button class="pbtn" type="button" aria-label="下一首"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5l10 7-10 7z"/><rect x="17" y="5" width="2.4" height="14" rx="1"/></svg></button>
+        <button class="pbtn" type="button" aria-label="跳过这段话"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5l9 7-9 7z"/><rect x="16.5" y="5" width="2.4" height="14" rx="1"/></svg></button>
+      </div>
+      <div class="pvol" aria-label="音量 70%">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/></svg>
+        <div class="vbar"><i></i><b></b></div>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<script>
+(function(){
+  var root=document.documentElement, btn=document.getElementById('theme');
+  btn.addEventListener('click',function(){
+    var next=root.getAttribute('data-theme')==='dark'?'light':'dark';
+    root.setAttribute('data-theme',next);
+    btn.setAttribute('aria-pressed',next==='light'?'true':'false');
+  });
+})();
+</script>
+</body>
+</html>

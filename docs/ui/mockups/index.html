@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIDJ · 桌面端 UI 三稿对比（v2）</title>
+<style>
+:root{
+  --bg:#09090B;
+  --card:#121215;
+  --card-2:#17171C;
+  --line:#232329;
+  --line-2:#33333C;
+  --text:#EDEAE5;
+  --muted:#938F99;
+  --dim:#615E69;
+  --accent:#FF6A45;
+  --font:"PingFang SC","MiSans","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono","JetBrains Mono",Consolas,monospace;
+  --shadow:0 30px 80px rgba(0,0,0,.55);
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{
+  background:var(--bg);color:var(--text);font-family:var(--font);
+  background-image:radial-gradient(1100px 560px at 50% -10%,rgba(255,106,69,.08),transparent 70%);
+  -webkit-font-smoothing:antialiased;
+}
+a{color:inherit}
+.page{max-width:1860px;margin:0 auto;padding:34px 28px 48px}
+/* ---------- header ---------- */
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:36px;padding-bottom:24px;border-bottom:1px solid var(--line);margin-bottom:24px;flex-wrap:wrap}
+.hero .kicker{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:10.5px;letter-spacing:.18em;color:var(--muted)}
+.hero .kicker b{color:var(--accent);font-weight:700}
+.hero .kicker i{font-style:normal;color:var(--dim)}
+.hero h1{margin:14px 0 10px;font-size:36px;line-height:1.12;letter-spacing:-.025em;font-weight:700}
+.hero p{margin:0;max-width:760px;font-size:14px;line-height:1.8;color:var(--muted)}
+.hero p b{color:var(--text);font-weight:600}
+.hero .meta{display:flex;flex-direction:column;gap:6px;align-items:flex-end;font-family:var(--mono);font-size:10px;letter-spacing:.06em;color:var(--dim);white-space:nowrap;line-height:1.6}
+.hero .meta span b{color:var(--muted);font-weight:500}
+/* ---------- grid ---------- */
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:stretch}
+.card{
+  display:flex;flex-direction:column;min-width:0;background:var(--card);border:1px solid var(--line);
+  border-radius:14px;padding:16px 16px 18px;transition:border-color .18s,transform .18s,box-shadow .18s;
+}
+.card:hover{border-color:var(--line-2);box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.card:focus-within{border-color:var(--accent)}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.kicker{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;letter-spacing:.01em}
+.kicker .letter{width:22px;height:22px;border-radius:6px;background:var(--card-2);border:1px solid var(--line-2);display:grid;place-items:center;font-family:var(--mono);font-size:10.5px;font-weight:700;color:var(--text)}
+.kicker small{font-weight:500;font-size:10px;letter-spacing:.12em;color:var(--dim);font-family:var(--mono);margin-left:2px}
+.open{font-size:11.5px;color:var(--muted);text-decoration:none;padding:4px 0 4px 8px;border-bottom:1px solid transparent;transition:color .15s,border-color .15s;white-space:nowrap}
+.open:hover{color:var(--text);border-color:var(--accent)}
+.open:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+.pos{margin:12px 0 14px;min-height:44px;font-size:13px;line-height:1.7;color:var(--muted)}
+.pos b{color:var(--text);font-weight:600}
+/* palette */
+.palette{display:flex;gap:5px;margin-bottom:7px}
+.palette i{flex:1;height:22px;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+.hexes{display:flex;gap:5px;margin-bottom:14px}
+.hexes span{flex:1;min-width:0;font-family:var(--mono);font-size:8px;letter-spacing:.01em;color:var(--dim);text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* preview */
+.shot{position:relative;border-radius:11px;overflow:hidden;border:1px solid var(--line-2);background:#050506;box-shadow:var(--shadow);transition:border-color .18s}
+.card:hover .shot{border-color:#4A4A55}
+.screen{position:relative;height:362px;overflow:hidden;background:#050506}
+.screen-inner{position:absolute;left:0;top:0;width:544.32px;height:361.2px;transform-origin:top left;will-change:transform}
+.screen-inner iframe{display:block;width:1296px;height:860px;border:0;transform:scale(.42);transform-origin:top left;pointer-events:none}
+.hit{position:absolute;inset:0;z-index:3;display:block}
+.hit:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+.shot-tag{position:absolute;right:10px;top:10px;z-index:4;display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:999px;background:rgba(10,10,12,.82);border:1px solid rgba(255,255,255,.18);color:#F2EFEA;font-size:10.5px;letter-spacing:.02em;pointer-events:none;opacity:0;transform:translateY(-3px);transition:opacity .18s,transform .18s}
+.card:hover .shot-tag,.card:focus-within .shot-tag{opacity:1;transform:translateY(0)}
+.shot-tag svg{width:11px;height:11px}
+/* specs */
+.specs{margin:14px 0 0;display:flex;flex-direction:column;gap:7px}
+.specs div{display:flex;gap:10px;font-size:11.5px;line-height:1.65}
+.specs dt{flex:none;width:34px;color:var(--dim);font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;padding-top:2px}
+.specs dd{margin:0;color:var(--muted);min-width:0}
+.specs dd code{font-family:var(--mono);font-size:10.5px;color:var(--text)}
+.specs dd b{color:var(--text);font-weight:500}
+/* pros cons */
+.pc{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.pc h4{margin:0 0 6px;font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;font-weight:600}
+.pro h4{color:#7DD3A0}
+.con h4{color:#D9A181}
+.pc ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+.pc li{position:relative;padding-left:11px;font-size:11.5px;line-height:1.62;color:var(--muted)}
+.pc li::before{content:"";position:absolute;left:0;top:7px;width:4px;height:4px;border-radius:50%;background:var(--line-2)}
+.pro li::before{background:#4E8F6A}
+.con li::before{background:#8C6249}
+/* footer */
+.foot{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-top:26px;padding-top:18px;border-top:1px solid var(--line);font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;color:var(--dim);flex-wrap:wrap}
+.foot span b{color:var(--muted);font-weight:500}
+@media (max-width:1180px){
+  .grid{grid-template-columns:1fr}
+  .hero .meta{align-items:flex-start}
+  .pos,.pc{min-height:0}
+  .screen{height:auto;aspect-ratio:1296/860}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div>
+      <div class="kicker"><b>AIDJ</b><i>/</i>UI DIRECTIONS<i>/</i>V2 · 2026.12</div>
+      <h1>同一档夜间电台，三种视觉体系</h1>
+      <p>三稿使用<b>同一组数据、同一套信息结构</b>：左侧五项导航、顶栏 ON AIR 与节目信息、正在播放、演播室三条对话、接下来三首、节奏四个参数。差别只在视觉语言与信息编排——A 把节目做成一张唱片，B 把它做成一台机器，C 把它做成一个工具。</p>
+    </div>
+    <div class="meta">
+      <span><b>窗口</b> 1296 × 860</span>
+      <span><b>主题</b> 深色默认 · 右上角可切亮色</span>
+      <span><b>交付</b> 单文件 HTML · 零外部依赖</span>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- ============ A ============ -->
+    <article class="card" aria-labelledby="t-a">
+      <div class="card-head">
+        <div class="kicker" id="t-a"><span class="letter">A</span>暗夜流媒体<small>STREAM</small></div>
+        <a class="open" href="v2-a-stream.html" target="_blank" rel="noopener">打开全尺寸 ↗</a>
+      </div>
+      <p class="pos"><b>把节目做成一张正在播放的唱片。</b>大封面 + 环境光 + 底部常驻播放条，演播室像聊天。</p>
+
+      <div class="palette" aria-label="方向 A 色板">
+        <i style="background:#070709"></i><i style="background:#141418"></i><i style="background:#F0466F"></i><i style="background:#FF6A45"></i><i style="background:#7A4DFF"></i><i style="background:#6FA6FF"></i>
+      </div>
+      <div class="hexes"><span>#070709</span><span>#141418</span><span>#F0466F</span><span>#FF6A45</span><span>#7A4DFF</span><span>#6FA6FF</span></div>
+
+      <div class="shot">
+        <div class="screen"><div class="screen-inner"><iframe src="v2-a-stream.html" title="方向 A：暗夜流媒体 预览" loading="lazy" tabindex="-1"></iframe></div></div>
+        <a class="hit" href="v2-a-stream.html" target="_blank" rel="noopener" aria-label="在新窗口打开方向 A 全尺寸"></a>
+        <span class="shot-tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>新窗口打开</span>
+      </div>
+
+      <dl class="specs">
+        <div><dt>字体</dt><dd><b>中文</b> <code>PingFang SC · MiSans · 微软雅黑</code><br><b>数字</b> <code>ui-monospace</code> 回退</dd></div>
+        <div><dt>布局</dt><dd>左侧导航 + 节奏；主区大封面与曲目信息左右并置；右侧演播室气泡 + 队列；底部 84px 常驻播放条。</dd></div>
+      </dl>
+
+      <div class="pc">
+        <div class="pro"><h4>优点</h4><ul><li>情绪最强，最像成熟音频产品</li><li>封面一屏抓住注意力，适合直播观看</li><li>亮色主题像纸质唱片内页，切换不突兀</li></ul></div>
+        <div class="con"><h4>取舍</h4><ul><li>视觉面积被封面占去，参数密度最低</li><li>播放控制在大字区与底栏各出现一次</li><li>对封面素材质量依赖高</li></ul></div>
+      </div>
+    </article>
+
+    <!-- ============ B ============ -->
+    <article class="card" aria-labelledby="t-b">
+      <div class="card-head">
+        <div class="kicker" id="t-b"><span class="letter">B</span>播控台<small>CONSOLE</small></div>
+        <a class="open" href="v2-b-console.html" target="_blank" rel="noopener">打开全尺寸 ↗</a>
+      </div>
+      <p class="pos"><b>把节目做成一台正在运转的机器。</b>LED 时间码、转盘进度、推子参数、LED 电平。</p>
+
+      <div class="palette" aria-label="方向 B 色板">
+        <i style="background:#070908"></i><i style="background:#111513"></i><i style="background:#FFB454"></i><i style="background:#4BE38A"></i><i style="background:#FF6558"></i><i style="background:#6AA8FF"></i>
+      </div>
+      <div class="hexes"><span>#070908</span><span>#111513</span><span>#FFB454</span><span>#4BE38A</span><span>#FF6558</span><span>#6AA8FF</span></div>
+
+      <div class="shot">
+        <div class="screen"><div class="screen-inner"><iframe src="v2-b-console.html" title="方向 B：播控台 预览" loading="lazy" tabindex="-1"></iframe></div></div>
+        <a class="hit" href="v2-b-console.html" target="_blank" rel="noopener" aria-label="在新窗口打开方向 B 全尺寸"></a>
+        <span class="shot-tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>新窗口打开</span>
+      </div>
+
+      <dl class="specs">
+        <div><dt>字体</dt><dd><b>中文</b> <code>PingFang SC · MiSans · 微软雅黑</code><br><b>数字</b> <code>ui-monospace</code>；标题用等宽加字距</dd></div>
+        <div><dt>布局</dt><dd>顶栏 + 92px 图标导航轨；主区三块：转盘时间码卡、四根竖向推子、VU 电平条；右列日志式演播室 + 队列。</dd></div>
+      </dl>
+
+      <div class="pc">
+        <div class="pro"><h4>优点</h4><ul><li>状态一眼可读，时间码与电平最有“直播感”</li><li>节奏参数直接是推子，可懂即可调</li><li>信息密度与操作感平衡，适合长时间盯屏</li></ul></div>
+        <div class="con"><h4>取舍</h4><ul><li>硬件隐喻需要用户学习成本</li><li>亮色主题下数码管气质变弱，需压低强调色</li><li>推子与旋钮为静态展示，未做拖拽</li></ul></div>
+      </div>
+    </article>
+
+    <!-- ============ C ============ -->
+    <article class="card" aria-labelledby="t-c">
+      <div class="card-head">
+        <div class="kicker" id="t-c"><span class="letter">C</span>极简编辑器<small>MINIMAL</small></div>
+        <a class="open" href="v2-c-minimal.html" target="_blank" rel="noopener">打开全尺寸 ↗</a>
+      </div>
+      <p class="pos"><b>把节目做成一个顺手的工具。</b>细边框、中性灰底、单一靛蓝强调色，⌘K 与快捷键贯穿全页。</p>
+
+      <div class="palette" aria-label="方向 C 色板">
+        <i style="background:#0A0B0D"></i><i style="background:#131417"></i><i style="background:#6E79D6"></i><i style="background:#98A2F0"></i><i style="background:#8AB4FF"></i><i style="background:#3FB950"></i>
+      </div>
+      <div class="hexes"><span>#0A0B0D</span><span>#131417</span><span>#6E79D6</span><span>#98A2F0</span><span>#8AB4FF</span><span>#3FB950</span></div>
+
+      <div class="shot">
+        <div class="screen"><div class="screen-inner"><iframe src="v2-c-minimal.html" title="方向 C：极简编辑器 预览" loading="lazy" tabindex="-1"></iframe></div></div>
+        <a class="hit" href="v2-c-minimal.html" target="_blank" rel="noopener" aria-label="在新窗口打开方向 C 全尺寸"></a>
+        <span class="shot-tag"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>新窗口打开</span>
+      </div>
+
+      <dl class="specs">
+        <div><dt>字体</dt><dd><b>中文</b> <code>PingFang SC · MiSans · 微软雅黑</code><br><b>数字/快捷键</b> <code>ui-monospace</code> + kbd 角标</dd></div>
+        <div><dt>布局</dt><dd>224px 侧栏（搜索 + 导航 + 节目信息）；左列：正在播放、演播室、节奏、⌘K 输入条；右列：会话、队列、快捷键；底部状态栏。</dd></div>
+      </dl>
+
+      <div class="pc">
+        <div class="pro"><h4>优点</h4><ul><li>信息密度最高，接近日常用的开发/效率工具</li><li>亮暗主题共用一套克制的中性色，最稳</li><li>快捷键与命令面板路径清晰，易扩展</li></ul></div>
+        <div class="con"><h4>取舍</h4><ul><li>个性与“夜间电台”氛围最弱</li><li>需要用户接受一定键盘操作习惯</li><li>模块较多，首屏留白靠 ⌘K 条收尾</li></ul></div>
+      </div>
+    </article>
+  </main>
+
+  <footer class="foot">
+    <span><b>三稿共同点</b> · :root CSS 变量 · 悬停/焦点反馈 · ON AIR 呼吸动画（prefers-reduced-motion 降级）· 亮暗主题开关</span>
+    <span><b>AIDJ</b> / docs / ui / mockups / v2</span>
+  </footer>
+</div>
+
+<script>
+(function(){
+  var SCALE=0.42, W=1296*SCALE, H=860*SCALE;
+  function fit(){
+    var screens=document.querySelectorAll('.screen');
+    for(var i=0;i<screens.length;i++){
+      var sc=screens[i], inner=sc.querySelector('.screen-inner');
+      if(!inner) continue;
+      var s=Math.min(1, sc.clientWidth / W);
+      var h=H*s;
+      var top=Math.max(0,(sc.clientHeight-h)/2);
+      inner.style.transform='translate('+((sc.clientWidth-W*s)/2)+'px,'+top+'px) scale('+s+')';
+    }
+  }
+  window.addEventListener('load', fit);
+  window.addEventListener('resize', fit);
+  fit();
+  if(document.fonts && document.fonts.ready){ document.fonts.ready.then(fit); }
+})();
+</script>
+</body>
+</html>

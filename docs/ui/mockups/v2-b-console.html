@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIDJ · 方向 B — 播控台</title>
+<style>
+:root{
+  --bg:#070908;
+  --window:#0B0E0C;
+  --panel:#111513;
+  --panel-2:#151A17;
+  --well:#0B0F0D;
+  --line:#26302B;
+  --line-2:#36443D;
+  --text:#DDE6E1;
+  --muted:#86948C;
+  --dim:#58655E;
+  --digit:#FFB454;
+  --digit-glow:rgba(255,180,84,.32);
+  --amber:#FFB454;
+  --green:#4BE38A;
+  --red:#FF6558;
+  --blue:#6AA8FF;
+  --pink:#FF9CC0;
+  --page-glow:rgba(255,180,84,.07);
+  --shadow:0 30px 90px rgba(0,0,0,.7);
+  --font:"PingFang SC","MiSans","Microsoft YaHei","Noto Sans SC",sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono","JetBrains Mono",Consolas,monospace;
+  color-scheme:dark;
+}
+html[data-theme="light"]{
+  --bg:#DDE1DC;
+  --window:#F2F4F0;
+  --panel:#FAFBF9;
+  --panel-2:#EDF0EC;
+  --well:#E4E9E4;
+  --line:#C9D1CA;
+  --line-2:#D9E0D9;
+  --text:#17201B;
+  --muted:#5B6861;
+  --dim:#8D9A92;
+  --digit:#9C5B00;
+  --digit-glow:rgba(156,91,0,.14);
+  --page-glow:rgba(156,91,0,.10);
+  --shadow:0 30px 80px rgba(40,50,40,.22);
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--text);font-family:var(--font);
+  display:grid;place-items:center;min-height:100vh;overflow:hidden;
+  background-image:radial-gradient(900px 520px at 50% 0%,var(--page-glow),transparent 65%);
+  -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit}
+.app{
+  width:1296px;height:860px;flex:none;background:var(--window);border:1px solid var(--line);
+  border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden;
+}
+/* ---------- top bar ---------- */
+.top{height:58px;flex:none;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{display:flex;align-items:center;gap:9px;font-family:var(--mono);font-weight:700;letter-spacing:.16em;font-size:13px}
+.brand .mark{width:26px;height:26px;border-radius:6px;background:var(--amber);color:#12140F;display:grid;place-items:center;font-size:14px;font-weight:800;letter-spacing:0}
+.brand small{font-weight:500;color:var(--dim);font-size:9px;letter-spacing:.14em}
+.onair{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.16em;color:var(--red);padding:5px 11px;border-radius:6px;border:1px solid rgba(255,101,88,.38);background:rgba(255,101,88,.10)}
+.pulse{position:relative;width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;flex:none}
+.pulse::after{content:"";position:absolute;inset:0;border-radius:50%;background:inherit;animation:ring 2s ease-out infinite}
+@keyframes ring{0%{transform:scale(1);opacity:.65}70%,100%{transform:scale(3.4);opacity:0}}
+.program{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.program b{color:var(--text);font-weight:600}
+.program i{font-style:normal;color:var(--dim);margin:0 6px}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:16px;font-size:12px;color:var(--muted);white-space:nowrap}
+.conn{display:inline-flex;align-items:center;gap:7px}
+.conn i{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+.vol{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11.5px}
+.vol svg{width:16px;height:16px}
+.clock{font-family:var(--mono);font-size:12px;color:var(--text);letter-spacing:.06em}
+.theme-btn{width:30px;height:30px;border-radius:7px;border:1px solid var(--line);background:var(--panel-2);color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.theme-btn:hover{color:var(--text);border-color:var(--line-2);background:var(--well)}
+.theme-btn:focus-visible{outline:2px solid var(--digit);outline-offset:2px}
+.theme-btn svg{width:15px;height:15px}
+html[data-theme="dark"] .icon-sun{display:none}
+html[data-theme="light"] .icon-moon{display:none}
+/* ---------- shell ---------- */
+.shell{flex:1;min-height:0;display:flex}
+.rail{width:92px;flex:none;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;padding:14px 8px;gap:4px}
+.rail a{display:flex;flex-direction:column;align-items:center;gap:6px;padding:11px 4px 9px;border-radius:8px;text-decoration:none;color:var(--muted);font-size:11px;border:1px solid transparent;transition:background .15s,color .15s,border-color .15s}
+.rail a svg{width:20px;height:20px}
+.rail a:hover{background:var(--panel-2);color:var(--text)}
+.rail a.active{background:var(--panel-2);border-color:var(--line);color:var(--text);font-weight:600}
+.rail a.active svg{color:var(--amber)}
+.rail a:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.rail .rfoot{margin-top:auto;text-align:center;font-family:var(--mono);font-size:9px;color:var(--dim);letter-spacing:.1em;line-height:1.7}
+.console{flex:1;min-width:0;padding:16px 18px;display:flex;flex-direction:column;gap:12px;background:var(--window)}
+/* ---------- deck ---------- */
+.deck{height:338px;flex:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 18px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
+.deck::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.025),transparent 22%);pointer-events:none}
+html[data-theme="light"] .deck::before{display:none}
+.deck-head{display:flex;align-items:center;gap:14px}
+.dcover{width:66px;height:66px;border-radius:5px;flex:none;position:relative;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08);
+  background:radial-gradient(110% 90% at 16% 10%,#FFB25C 0,transparent 48%),radial-gradient(100% 100% at 88% 18%,#F0466F 0,transparent 56%),linear-gradient(150deg,#2A0E3A,#0B0714)}
+.dcover::after{content:"";position:absolute;inset:0;background:repeating-radial-gradient(circle at 84% 90%,transparent 0 6px,rgba(255,255,255,.2) 6px 7px)}
+.dcover span{position:absolute;left:7px;bottom:5px;z-index:2;font-family:var(--mono);font-size:8px;letter-spacing:.14em;color:#fff;font-weight:700}
+.dinfo{min-width:0}
+.dlbl{font-family:var(--mono);font-size:9.5px;letter-spacing:.18em;color:var(--dim);display:flex;align-items:center;gap:6px}
+.dlbl i{font-style:normal;color:var(--amber)}
+.dinfo h1{margin:5px 0 4px;font-size:27px;line-height:1.1;letter-spacing:-.01em;font-weight:700;white-space:nowrap}
+.dartist{font-size:12.5px;color:var(--muted)}
+.dartist span{color:var(--dim);margin:0 4px}
+.dstate{margin-left:auto;display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:6px 9px;background:var(--well)}
+.dstate i{width:6px;height:6px;border-radius:50%;background:var(--red);animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+.deck-mid{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:0 4px}
+.tc-main{font-family:var(--mono);font-size:86px;line-height:.92;font-weight:700;letter-spacing:-.045em;color:var(--digit);text-shadow:0 0 28px var(--digit-glow);font-variant-numeric:tabular-nums}
+.tc-sub{display:flex;gap:16px;margin-top:8px;font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--muted)}
+.tc-sub span:last-child{color:var(--dim)}
+.knob{position:relative;width:148px;height:148px;flex:none}
+.knob svg{width:100%;height:100%;display:block}
+.k-ticks{fill:none;stroke:var(--line-2);stroke-width:3;stroke-dasharray:1 6.2}
+.k-track{fill:var(--well);stroke:var(--line);stroke-width:8}
+.k-arc{fill:none;stroke:var(--amber);stroke-width:8;stroke-linecap:round;filter:drop-shadow(0 0 6px rgba(255,180,84,.5))}
+.k-hub{fill:var(--panel-2);stroke:var(--line-2);stroke-width:1}
+.kcenter{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
+.kcenter b{font-family:var(--mono);font-size:21px;font-weight:700;color:var(--text);letter-spacing:-.02em}
+.kcenter span{font-family:var(--mono);font-size:8px;letter-spacing:.16em;color:var(--dim);margin-top:3px}
+.deck-foot{display:flex;align-items:center;gap:12px}
+.transport{display:flex;align-items:center;gap:8px}
+.tbtn{height:34px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:var(--panel-2);color:var(--text);font-size:12px;display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;transition:background .15s,border-color .15s,filter .15s;white-space:nowrap}
+.tbtn:hover{background:var(--well);border-color:var(--line-2)}
+.tbtn:active{transform:translateY(1px)}
+.tbtn:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.tbtn svg{width:15px;height:15px}
+.tbtn.icon{width:36px;padding:0}
+.tbtn.play{width:48px;height:48px;border-radius:9px;border:none;background:var(--amber);color:#12140F;box-shadow:0 8px 22px rgba(255,180,84,.28)}
+.tbtn.play:hover{filter:brightness(1.08);background:var(--amber)}
+.tbtn.play svg{width:19px;height:19px}
+.tbtn.skip{color:var(--muted)}
+.tbtn.skip:hover{color:var(--text)}
+.tbtn.skip svg{width:13px;height:13px}
+.master{margin-left:auto;display:flex;align-items:center;gap:10px}
+.mlbl{font-family:var(--mono);font-size:9px;letter-spacing:.18em;color:var(--dim)}
+.led{position:relative;width:164px;height:14px;background:repeating-linear-gradient(90deg,var(--line) 0 5px,transparent 5px 8px)}
+.led::before{content:"";position:absolute;left:0;top:0;bottom:0;width:70%;background:repeating-linear-gradient(90deg,var(--amber) 0 5px,transparent 5px 8px);filter:drop-shadow(0 0 5px rgba(255,180,84,.6))}
+.mval{font-family:var(--mono);font-size:15px;font-weight:700;color:var(--amber);min-width:26px;text-align:right}
+/* ---------- faders ---------- */
+.faders{flex:1;min-height:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 18px 12px;display:flex;flex-direction:column}
+.panel-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.panel-title h2{margin:0;font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--muted);font-weight:600}
+.panel-title span{font-family:var(--mono);font-size:9px;letter-spacing:.12em;color:var(--dim)}
+.fader-row{flex:1;min-height:0;display:flex;gap:22px;align-items:stretch;justify-content:space-between;padding:0 8px}
+.fader{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
+.fname{font-size:12px;color:var(--muted);margin-bottom:9px;white-space:nowrap}
+.fw{display:flex;align-items:stretch;gap:7px;flex:1;min-height:0;max-height:140px}
+.ftrack{position:relative;width:8px;height:100%;min-height:96px;border-radius:3px;background:
+  repeating-linear-gradient(to top,transparent 0 9px,rgba(255,255,255,.06) 9px 10px),var(--well);border:1px solid var(--line);box-shadow:inset 0 2px 6px rgba(0,0,0,.5)}
+html[data-theme="light"] .ftrack{box-shadow:inset 0 2px 4px rgba(0,0,0,.10)}
+.ftrack i{position:absolute;left:50%;bottom:0;width:2px;transform:translateX(-50%);height:var(--pos);background:var(--amber);opacity:.55;border-radius:1px}
+.fhandle{position:absolute;left:50%;bottom:var(--pos);width:32px;height:17px;transform:translate(-50%,50%);border-radius:4px;cursor:grab;
+  background:linear-gradient(180deg,#2E3833,#151B18);border:1px solid #3F4E46;box-shadow:0 4px 10px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.12)}
+.fhandle::after{content:"";position:absolute;left:5px;right:5px;top:50%;height:2px;transform:translateY(-50%);background:var(--amber);border-radius:2px;box-shadow:0 0 7px rgba(255,180,84,.7)}
+.fhandle:hover{border-color:var(--amber)}
+.fval{margin-top:10px;font-family:var(--mono);font-size:12.5px;font-weight:700;letter-spacing:.02em;color:var(--amber);background:#0B0F0D;border:1px solid #2C3832;border-radius:4px;padding:4px 9px;min-width:70px;text-align:center;box-shadow:inset 0 0 12px rgba(255,180,84,.06)}
+/* ---------- meters strip ---------- */
+.meters{height:86px;flex:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 18px;display:flex;align-items:center;gap:18px}
+.vu-label{font-family:var(--mono);font-size:9px;letter-spacing:.18em;color:var(--dim);line-height:1.6}
+.vus{display:flex;flex-direction:column;gap:7px;flex:1;max-width:430px}
+.vu{display:flex;align-items:center;gap:9px}
+.vu em{font-style:normal;font-family:var(--mono);font-size:9px;color:var(--dim);width:10px}
+.vubar{position:relative;flex:1;height:10px;background:repeating-linear-gradient(90deg,var(--line) 0 6px,transparent 6px 9px)}
+.vubar::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--lvl);background:linear-gradient(90deg,#4BE38A 0 60%,#FFB454 60% 84%,#FF6558 84%);-webkit-mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 9px);mask:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 9px)}
+.meter-info{margin-left:auto;display:flex;gap:22px;font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.06em;white-space:nowrap}
+.meter-info b{color:var(--text);font-weight:600}
+/* ---------- right column ---------- */
+.right{width:360px;flex:none;border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.studio{padding:18px 18px 12px;display:flex;flex-direction:column;min-height:0;flex:1.15}
+.panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.panel-head h2{margin:0;font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--muted);font-weight:600}
+.panel-head .tag{font-family:var(--mono);font-size:9px;letter-spacing:.12em;color:var(--dim)}
+.log{display:flex;flex-direction:column;gap:14px}
+.line{display:grid;grid-template-columns:34px 1fr;gap:10px}
+.line .ts{font-family:var(--mono);font-size:9.5px;color:var(--dim);padding-top:3px;letter-spacing:.04em}
+.line .who{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;font-weight:700;margin-bottom:5px}
+.line.a .who{color:var(--blue)}
+.line.b .who{color:var(--pink)}
+.line .who i{width:5px;height:5px;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
+.line p{margin:0;font-size:12.5px;line-height:1.68;color:var(--text)}
+.line .rule{height:1px;background:var(--line);margin-top:14px;opacity:.6}
+.typing{display:inline-flex;gap:4px;align-items:center;padding:2px 0}
+.typing i{width:4px;height:4px;border-radius:50%;background:var(--dim);animation:blink 1.4s ease-in-out infinite}
+.typing i:nth-child(2){animation-delay:.2s}
+.typing i:nth-child(3){animation-delay:.4s}
+.queue{border-top:1px solid var(--line);padding:14px 18px 16px;display:flex;flex-direction:column;min-height:0}
+.qrow{display:flex;align-items:center;gap:11px;padding:8px 8px;margin:0 -8px;border-radius:6px;transition:background .15s}
+.qrow:hover{background:var(--panel-2)}
+.qrow .idx{font-family:var(--mono);font-size:10px;color:var(--dim);width:18px}
+.qrow.active .idx{color:var(--amber)}
+.qrow .qt{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qrow .qa{font-size:10.5px;color:var(--muted);margin-top:2px}
+.qrow .qd{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--dim)}
+.eq{display:inline-flex;align-items:flex-end;gap:2px;height:10px;margin-left:6px}
+.eq i{width:2px;background:var(--amber);animation:eq 1s ease-in-out infinite}
+.eq i:nth-child(1){height:5px}
+.eq i:nth-child(2){height:10px;animation-delay:.18s}
+.eq i:nth-child(3){height:7px;animation-delay:.36s}
+@keyframes eq{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
+.qrow .qt{display:flex;align-items:center}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <span class="brand"><span class="mark">A</span>AIDJ <small>CONSOLE</small></span>
+    <span class="onair"><i class="pulse"></i>ON AIR</span>
+    <span class="program"><b>《夜航船》</b><i>·</i>阿哲 &amp; 小满<i>·</i>成都</span>
+    <div class="top-right">
+      <span class="conn"><i></i>已连接</span>
+      <span class="vol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>70%</span>
+      <span class="clock">01:12</span>
+      <button class="theme-btn" id="theme" type="button" aria-label="切换亮色 / 暗色主题" title="切换主题">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav class="rail" aria-label="主导航">
+      <a class="active" href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.6"/><path d="M12 3.5v5.9"/></svg>电台</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>主持人</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7.5l8 5.5 8-5.5"/></svg>来信</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14M9.5 5v14M14 6.5l5.5 12"/></svg>曲库</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.4 5.4l1.7 1.7M16.9 16.9l1.7 1.7M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7"/></svg>设置</a>
+      <div class="rfoot">CH-01<br>FM 98.7</div>
+    </nav>
+
+    <main class="console">
+      <section class="deck" aria-label="正在播放">
+        <div class="deck-head">
+          <div class="dcover" role="img" aria-label="Bad 专辑封面"><span>BAD</span></div>
+          <div class="dinfo">
+            <div class="dlbl">NOW PLAYING <i>·</i> CH-01</div>
+            <h1>Liberian Girl</h1>
+            <div class="dartist">迈克尔·杰克逊<span>·</span>Bad</div>
+          </div>
+          <div class="dstate"><i></i>直播中</div>
+        </div>
+
+        <div class="deck-mid">
+          <div>
+            <div class="tc-main" aria-label="播放进度 01:12">01:12</div>
+            <div class="tc-sub"><span>/ 03:53</span><span>剩余 02:41</span></div>
+          </div>
+          <div class="knob" aria-hidden="true">
+            <svg viewBox="0 0 132 132">
+              <circle class="k-ticks" cx="66" cy="66" r="61"/>
+              <circle class="k-track" cx="66" cy="66" r="52"/>
+              <circle class="k-arc" cx="66" cy="66" r="52" stroke-dasharray="101.3 326.7" transform="rotate(-90 66 66)"/>
+              <circle class="k-hub" cx="66" cy="66" r="15"/>
+            </svg>
+            <div class="kcenter"><b>31%</b><span>PROGRESS</span></div>
+          </div>
+        </div>
+
+        <div class="deck-foot">
+          <div class="transport">
+            <button class="tbtn play" type="button" aria-label="暂停"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg></button>
+            <button class="tbtn icon" type="button" aria-label="下一首" title="下一首"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5l10 7-10 7z"/><rect x="17" y="5" width="2.4" height="14" rx="1"/></svg></button>
+            <button class="tbtn skip" type="button"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5l9 7-9 7z"/><rect x="16.5" y="5" width="2.4" height="14" rx="1"/></svg>跳过这段话</button>
+            <button class="tbtn icon" type="button" aria-label="台标" title="台标"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 14a8 8 0 0 1 16 0"/><rect x="3" y="14" width="4" height="6" rx="1.6"/><rect x="17" y="14" width="4" height="6" rx="1.6"/></svg></button>
+          </div>
+          <div class="master" aria-label="主音量 70%">
+            <span class="mlbl">MASTER</span>
+            <div class="led"></div>
+            <span class="mval">70</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="faders" aria-label="节奏参数">
+        <div class="panel-title"><h2>TEMPO / 节奏</h2><span>4 PARAMETERS</span></div>
+        <div class="fader-row">
+          <div class="fader">
+            <div class="fname">串场频率</div>
+            <div class="fw"><div class="ftrack" style="--pos:30%"><i></i><span class="fhandle"></span></div></div>
+            <div class="fval">每1首</div>
+          </div>
+          <div class="fader">
+            <div class="fname">长聊频率</div>
+            <div class="fw"><div class="ftrack" style="--pos:55%"><i></i><span class="fhandle"></span></div></div>
+            <div class="fval">每3首</div>
+          </div>
+          <div class="fader">
+            <div class="fname">交叉淡化</div>
+            <div class="fw"><div class="ftrack" style="--pos:62%"><i></i><span class="fhandle"></span></div></div>
+            <div class="fval">3.5s</div>
+          </div>
+          <div class="fader">
+            <div class="fname">说话时压低</div>
+            <div class="fw"><div class="ftrack" style="--pos:78%"><i></i><span class="fhandle"></span></div></div>
+            <div class="fval">-15dB</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="meters" aria-label="输出电平">
+        <div class="vu-label">VU<br>OUT</div>
+        <div class="vus">
+          <div class="vu"><em>L</em><div class="vubar" style="--lvl:74%"></div></div>
+          <div class="vu"><em>R</em><div class="vubar" style="--lvl:66%"></div></div>
+        </div>
+        <div class="meter-info">
+          <span>PEAK <b>-6.2 dB</b></span>
+          <span>ON AIR <b>01:12</b></span>
+        </div>
+      </section>
+    </main>
+
+    <aside class="right">
+      <section class="studio" aria-label="演播室">
+        <div class="panel-head"><h2>STUDIO / 演播室</h2><span class="tag">03 LINES · 实时</span></div>
+        <div class="log">
+          <div class="line a">
+            <span class="ts">01:11</span>
+            <div>
+              <div class="who"><i></i>阿哲</div>
+              <p>凌晨一点十二分，成都的夜航船还亮着灯。</p>
+              <div class="rule"></div>
+            </div>
+          </div>
+          <div class="line b">
+            <span class="ts">01:12</span>
+            <div>
+              <div class="who"><i></i>小满</div>
+              <p>先听一首 Liberian Girl，迈克尔·杰克逊，Bad 专辑里的。</p>
+              <div class="rule"></div>
+            </div>
+          </div>
+          <div class="line a">
+            <span class="ts">01:12</span>
+            <div>
+              <div class="who"><i></i>阿哲</div>
+              <p>下一首慢慢接上，别急着说话，让歌先走一会儿。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="queue" aria-label="接下来">
+        <div class="panel-head"><h2>QUEUE / 接下来</h2><span class="tag">3 TRACKS</span></div>
+        <div class="qrow active">
+          <span class="idx">01</span>
+          <div><div class="qt">Liberian Girl<span class="eq"><i></i><i></i><i></i></span></div><div class="qa">迈克尔·杰克逊</div></div>
+          <span class="qd">03:53</span>
+        </div>
+        <div class="qrow">
+          <span class="idx">02</span>
+          <div><div class="qt">Smooth Criminal</div><div class="qa">迈克尔·杰克逊</div></div>
+          <span class="qd">04:17</span>
+        </div>
+        <div class="qrow">
+          <span class="idx">03</span>
+          <div><div class="qt">夜曲</div><div class="qa">周杰伦</div></div>
+          <span class="qd">03:48</span>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script>
+(function(){
+  var root=document.documentElement, btn=document.getElementById('theme');
+  btn.addEventListener('click',function(){
+    var next=root.getAttribute('data-theme')==='dark'?'light':'dark';
+    root.setAttribute('data-theme',next);
+    btn.setAttribute('aria-pressed',next==='light'?'true':'false');
+  });
+})();
+</script>
+</body>
+</html>
