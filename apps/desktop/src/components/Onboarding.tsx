@@ -139,11 +139,13 @@ export default function Onboarding({ request, connected }: OnboardingProps) {
         aria-modal="true"
         aria-labelledby="onboarding-title"
       >
+        <div className="eyebrow">
+          <span className="eyebrow-txt">首次使用引导 · FIRST RUN</span>
+        </div>
         <h4 className="sec-title" id="onboarding-title">
           开始之前 · 配置密钥
-          <span className="sec-note">首次使用引导</span>
         </h4>
-        <div className="hint" style={{ marginTop: 0, marginBottom: 8 }}>
+        <div className="hint" style={{ marginTop: 0, marginBottom: 14 }}>
           填入大模型 API Key 就可以开始播音。密钥会写入 config.toml 同目录的 secrets.toml，不会进 git。
         </div>
 

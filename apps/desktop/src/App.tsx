@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ErrorBar, Toasts } from './components/Feedback';
+import { IcHeadphones } from './components/icons';
 import Nav, { type PageKey } from './components/Nav';
 import Onboarding from './components/Onboarding';
+import PlayerBar from './components/PlayerBar';
+import RhythmPanel from './components/Rhythm';
 import TopBar from './components/TopBar';
 import { fmtClock } from './lib/format';
+import { usePlayback } from './lib/playback';
 import { applyThemeMode, readThemeMode, saveThemeMode, type ThemeMode } from './lib/theme';
 import { toast } from './lib/toast';
 import { readConnectParams, useRadioSocket } from './lib/useRadioSocket';
+import { useVolumeControl } from './lib/useVolume';
 import HostsPage from './pages/HostsPage';
 import LettersPage from './pages/LettersPage';
 import LibraryPage from './pages/LibraryPage';
@@ -88,6 +93,8 @@ function useConnectParams() {
 export default function App() {
   const params = useConnectParams();
   const rt = useRadioSocket(params);
+  const np = usePlayback(rt);
+  const vol = useVolumeControl(rt.volume, rt.muted, rt.send);
 
   const [page, setPage] = useState<PageKey>('radio');
   const [clock, setClock] = useState(() => fmtClock(new Date()));
@@ -182,49 +189,78 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [send, request, muted, letters]);
 
+  const connected = rt.status === 'connected';
+
   return (
     <div className="app">
-      <TopBar
-        status={rt.status}
-        statusDetail={rt.statusDetail}
-        paused={rt.paused}
-        config={rt.config}
-        send={rt.send}
-        volume={rt.volume}
-        muted={rt.muted}
-        clock={clock}
-        persona={rt.persona}
-        hosts={rt.hosts}
-      />
-      <ErrorBar err={rt.engineError} onClose={rt.clearEngineError} />
+      <aside className="side">
+        <div className="brand">
+          <span className="mark" aria-hidden="true">
+            <IcHeadphones />
+          </span>
+          AIDJ <small>V2.0</small>
+        </div>
 
-      <div className="shell">
         <Nav page={page} onNavigate={setPage} />
-        <main className="main">
-          {page === 'radio' ? <RadioPage rt={rt} /> : null}
-          {page === 'hosts' ? <HostsPage hosts={rt.hosts} send={rt.send} request={rt.request} /> : null}
-          {page === 'letters' ? (
-            <LettersPage request={rt.request} lettersVersion={rt.lettersVersion} />
-          ) : null}
-          {page === 'library' ? (
-            <LibraryPage request={rt.request} libraryVersion={rt.libraryVersion} />
-          ) : null}
-          {page === 'settings' ? (
-            <SettingsPage
-              config={rt.config}
-              send={rt.send}
-              request={rt.request}
-              connected={rt.status === 'connected'}
-              statusDetail={rt.statusDetail}
-              wsUrl={params.ws}
-              themeMode={themeMode}
-              onThemeMode={setThemeMode}
-            />
-          ) : null}
-        </main>
+
+        <RhythmPanel config={rt.config} send={rt.send} />
+
+        <div className="side-foot">
+          {connected ? (rt.paused ? 'PAUSED · 暂停中' : 'ON AIR · 正在播音') : 'OFFLINE · 未连接'}
+          <span>
+            {rt.persona.show} · {rt.persona.city}
+          </span>
+        </div>
+      </aside>
+
+      <div className="main">
+        <TopBar
+          status={rt.status}
+          statusDetail={rt.statusDetail}
+          paused={rt.paused}
+          config={rt.config}
+          send={rt.send}
+          vol={vol}
+          clock={clock}
+          persona={rt.persona}
+          hosts={rt.hosts}
+          themeMode={themeMode}
+          onThemeMode={setThemeMode}
+        />
+        <ErrorBar err={rt.engineError} onClose={rt.clearEngineError} />
+
+        {page === 'radio' ? (
+          <RadioPage rt={rt} np={np} />
+        ) : (
+          <div className="pages">
+            {page === 'hosts' ? (
+              <HostsPage hosts={rt.hosts} send={rt.send} request={rt.request} />
+            ) : null}
+            {page === 'letters' ? (
+              <LettersPage request={rt.request} lettersVersion={rt.lettersVersion} />
+            ) : null}
+            {page === 'library' ? (
+              <LibraryPage request={rt.request} libraryVersion={rt.libraryVersion} />
+            ) : null}
+            {page === 'settings' ? (
+              <SettingsPage
+                config={rt.config}
+                send={rt.send}
+                request={rt.request}
+                connected={connected}
+                statusDetail={rt.statusDetail}
+                wsUrl={params.ws}
+                themeMode={themeMode}
+                onThemeMode={setThemeMode}
+              />
+            ) : null}
+          </div>
+        )}
+
+        <PlayerBar rt={rt} np={np} vol={vol} />
       </div>
 
-      <Onboarding request={rt.request} connected={rt.status === 'connected'} />
+      <Onboarding request={rt.request} connected={connected} />
 
       <Toasts />
     </div>

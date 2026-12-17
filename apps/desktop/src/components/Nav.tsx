@@ -1,11 +1,14 @@
+import type { ReactNode } from 'react';
+import { IcGear, IcLibrary, IcMail, IcMic, IcRadio } from './icons';
+
 export type PageKey = 'radio' | 'hosts' | 'letters' | 'library' | 'settings';
 
-export const PAGES: { key: PageKey; icon: string; label: string }[] = [
-  { key: 'radio', icon: '🎙', label: '电台' },
-  { key: 'hosts', icon: '🎤', label: '主持人' },
-  { key: 'letters', icon: '✉️', label: '来信' },
-  { key: 'library', icon: '🎵', label: '曲库' },
-  { key: 'settings', icon: '⚙️', label: '设置' },
+export const PAGES: { key: PageKey; icon: ReactNode; label: string }[] = [
+  { key: 'radio', icon: <IcRadio />, label: '电台' },
+  { key: 'hosts', icon: <IcMic />, label: '主持人' },
+  { key: 'letters', icon: <IcMail />, label: '来信' },
+  { key: 'library', icon: <IcLibrary />, label: '曲库' },
+  { key: 'settings', icon: <IcGear />, label: '设置' },
 ];
 
 interface NavProps {
@@ -24,7 +27,7 @@ export default function Nav({ page, onNavigate }: NavProps) {
           onClick={() => onNavigate(p.key)}
           aria-current={page === p.key ? 'page' : undefined}
         >
-          <span className="ico" aria-hidden="true">
+          <span className="nico" aria-hidden="true">
             {p.icon}
           </span>
           {p.label}
