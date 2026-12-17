@@ -78,11 +78,13 @@ banned = []
 [[persona.hosts]]
 name = "阿哲"
 voice_id = "multi_male_youyoujunzi_v3_uranus_bigtts"
+local_voice = "azhe"                   # 本地 GPU（audio.cpp CosyVoice3）用的参考音色名：D:/AIDJ/models/audiocpp/voices/azhe.wav
 style = "四十岁上下，男声偏低沉，语速慢。像老听众一样聊细节，不煽情，偶尔自嘲，被搭档拆台也不急。"
 
 [[persona.hosts]]
 name = "小满"
 voice_id = "multi_female_wenrouxiaoya_v3_uranus_bigtts"
+local_voice = "xiaoman"                # 本地 GPU 用的女声参考音色：voices/xiaoman.wav
 style = "二十七八的女声，声音软但有主意。反应快，爱接话、打趣、替听众问问题，偶尔故意拆阿哲的台。"
 
 # ============ 电台行为 ============

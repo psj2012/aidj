@@ -173,10 +173,14 @@ class Radio:
     # ---------- 双主持 ----------
 
     def _synth_line(self, host: dict, text: str) -> np.ndarray:
-        """按主持人的音色合成一句（会临时切换引擎音色）。"""
+        """按主持人的音色合成一句（会临时切换引擎音色：volc3 用 voice_id，local_gpu 用 local_voice）。"""
         eng = self.tts
-        if getattr(eng, "name", "") == "volc3" and host.get("voice_id"):
+        name = getattr(eng, "name", "")
+        if name == "volc3" and host.get("voice_id"):
             eng.voice = host["voice_id"]
+        elif name == "local_gpu" and host.get("local_voice"):
+            # 本地 GPU（CosyVoice3 参考音色库）：每个主持人切到自己的参考音色（azhe / xiaoman）
+            eng.voice = str(host["local_voice"])
         inner = getattr(eng, "engine", None)
         if inner is not None and hasattr(inner, "cfg") and host.get("sid"):
             inner.cfg.sid = int(host["sid"])
